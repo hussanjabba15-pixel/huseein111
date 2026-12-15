@@ -502,6 +502,10 @@ async function startServer(): Promise<void> {
   app.set('trust proxy', true);
   app.use(express.json({ limit: '64kb' }));
 
+  app.get('/healthz', (_req, res) => {
+    res.status(200).json({ ok: true });
+  });
+
   // --- Geo & Expat Gate ---
   app.get('/api/access-check', async (req, res) => {
     const expatHeader = extractExpatHeader(req);
