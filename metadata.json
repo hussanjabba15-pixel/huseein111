@@ -1,0 +1,6 @@
+{
+  "name": "غريبين",
+  "description": "منصة محادثة نصية عشوائية ومجهولة مخصصة للمتواجدين داخل العراق فقط — بدون تسجيل وبدون حفظ للرسائل.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
