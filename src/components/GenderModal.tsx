@@ -12,7 +12,7 @@ export default function GenderModal({ onSelectGender }: GenderModalProps) {
 
   const triggerNudge = () => {
     setNudge(true);
-    window.setTimeout(() => setNudge(false), 500);
+    window.setTimeout(() => setNudge(false), 450);
   };
 
   useEffect(() => {
@@ -32,7 +32,7 @@ export default function GenderModal({ onSelectGender }: GenderModalProps) {
     saveStoredGender(gender);
     window.setTimeout(() => {
       onSelectGender(gender);
-    }, 150);
+    }, 140);
   };
 
   return (
@@ -42,19 +42,16 @@ export default function GenderModal({ onSelectGender }: GenderModalProps) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-sm rounded-2xl border border-[#dfe6e3] dark:border-[#223238] bg-white dark:bg-[#121c20] p-6 text-center shadow-lg space-y-5 transition-transform duration-200 ${
-          nudge ? 'animate-bounce' : ''
+        className={`w-full max-w-sm rounded-2xl border border-[#dde3ee] dark:border-[#1f293d] bg-white dark:bg-[#131926] p-6 text-center shadow-lg space-y-5 transition-transform duration-200 ${
+          nudge ? 'scale-[1.02]' : ''
         }`}
       >
         <div className="space-y-2">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#0d746b]/10 dark:bg-[#14b8a6]/15 border border-[#0d746b]/25 dark:border-[#2dd4bf]/30 flex items-center justify-center text-2xl">
-            👋
-          </div>
-          <h2 className="text-lg font-bold text-[#0f1f1d] dark:text-[#eef4f2] tracking-tight leading-snug">
-            حتى نختصر السؤال المكرر بالشات.. إنت؟
+          <h2 className="text-lg font-bold text-[#111827] dark:text-[#eef2ff] tracking-tight leading-snug">
+            أهلاً بيك في فضفض
           </h2>
-          <p className="text-xs text-[#526562] dark:text-[#94aba7] leading-relaxed">
-            يجب تحديد جنسك للمتابعة وبدء المحادثة داخل سمَر. اختيارك سيظهر للطرف الآخر لتسهيل التعارف.
+          <p className="text-xs text-[#64748b] dark:text-[#9aa7c2] leading-relaxed">
+            حدد جنسك مرة واحدة فقط لتسهيل التعارف داخل الجلسات، وتبقى هويتك الشخصية مخفية بالكامل.
           </p>
         </div>
 
@@ -62,26 +59,24 @@ export default function GenderModal({ onSelectGender }: GenderModalProps) {
           <button
             type="button"
             onClick={() => choose('boy')}
-            className={`flex flex-col items-center justify-center gap-1.5 py-4 px-4 rounded-xl border font-bold text-sm transition-all cursor-pointer ${
+            className={`flex flex-col items-center justify-center gap-1 py-4 px-4 rounded-xl border font-bold text-sm transition-all cursor-pointer ${
               selected === 'boy'
-                ? 'border-[#0d746b] dark:border-[#2dd4bf] bg-[#0d746b] dark:bg-[#14b8a6] text-white dark:text-[#071615] scale-95'
-                : 'border-[#dfe6e3] dark:border-[#223238] bg-[#f6f8f7] dark:bg-[#0b1214] text-[#0f1f1d] dark:text-[#eef4f2] hover:border-[#0d746b] dark:hover:border-[#2dd4bf]'
+                ? 'border-[#3b4cca] dark:border-[#818cf8] bg-[#3b4cca] dark:bg-[#6366f1] text-white dark:text-[#0b0f19]'
+                : 'border-[#dde3ee] dark:border-[#1f293d] bg-[#f4f6fa] dark:bg-[#0d111a] text-[#111827] dark:text-[#eef2ff] hover:border-[#3b4cca] dark:hover:border-[#818cf8]'
             }`}
           >
-            <span className="text-2xl">👦</span>
             <span className="text-base font-bold">ولد</span>
           </button>
 
           <button
             type="button"
             onClick={() => choose('girl')}
-            className={`flex flex-col items-center justify-center gap-1.5 py-4 px-4 rounded-xl border font-bold text-sm transition-all cursor-pointer ${
+            className={`flex flex-col items-center justify-center gap-1 py-4 px-4 rounded-xl border font-bold text-sm transition-all cursor-pointer ${
               selected === 'girl'
-                ? 'border-[#0d746b] dark:border-[#2dd4bf] bg-[#0d746b] dark:bg-[#14b8a6] text-white dark:text-[#071615] scale-95'
-                : 'border-[#dfe6e3] dark:border-[#223238] bg-[#f6f8f7] dark:bg-[#0b1214] text-[#0f1f1d] dark:text-[#eef4f2] hover:border-[#0d746b] dark:hover:border-[#2dd4bf]'
+                ? 'border-[#3b4cca] dark:border-[#818cf8] bg-[#3b4cca] dark:bg-[#6366f1] text-white dark:text-[#0b0f19]'
+                : 'border-[#dde3ee] dark:border-[#1f293d] bg-[#f4f6fa] dark:bg-[#0d111a] text-[#111827] dark:text-[#eef2ff] hover:border-[#3b4cca] dark:hover:border-[#818cf8]'
             }`}
           >
-            <span className="text-2xl">👧</span>
             <span className="text-base font-bold">بنية</span>
           </button>
         </div>

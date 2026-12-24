@@ -44,15 +44,15 @@ export default function GameDrawer({
   if (!isOpen && !gameState && !pendingInvite) return null;
 
   return (
-    <div className="border-b border-[#dfe6e3] dark:border-[#223238] bg-white dark:bg-[#121c20] shrink-0">
+    <div className="border-b border-[#dde3ee] dark:border-[#1f293d] bg-white dark:bg-[#131926] shrink-0">
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-3">
         {!gameState && pendingInvite && (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#0f1f1d] dark:text-[#eef4f2]">
-              <Gamepad2 className="w-4 h-4 shrink-0 text-[#0d746b] dark:text-[#2dd4bf]" aria-hidden="true" />
+            <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#111827] dark:text-[#eef2ff]">
+              <Gamepad2 className="w-4 h-4 shrink-0 text-[#3b4cca] dark:text-[#818cf8]" aria-hidden="true" />
               <span>
                 {pendingInvite.from === 'self'
-                  ? `تم إرسال دعوة للعب ${GAME_TITLES[pendingInvite.game]} — بانتظار قبول الطرف الآخر...`
+                  ? `تم إرسال دعوة للعب ${GAME_TITLES[pendingInvite.game]} — بانتظار القبول...`
                   : `دعاك الطرف الآخر للعب ${GAME_TITLES[pendingInvite.game]}`}
               </span>
             </div>
@@ -61,7 +61,7 @@ export default function GameDrawer({
                 <button
                   type="button"
                   onClick={onAcceptInvite}
-                  className="px-3.5 py-1.5 rounded-lg bg-[#0d746b] hover:bg-[#095c55] dark:bg-[#14b8a6] dark:hover:bg-[#2dd4bf] text-white dark:text-[#071615] text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
+                  className="px-3.5 py-1.5 rounded-lg bg-[#3b4cca] hover:bg-[#303fa8] dark:bg-[#6366f1] dark:hover:bg-[#818cf8] text-white dark:text-[#0b0f19] text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
                 >
                   قبول واللعب
                 </button>
@@ -69,9 +69,9 @@ export default function GameDrawer({
               <button
                 type="button"
                 onClick={onDeclineInvite}
-                className="px-3 py-1.5 rounded-lg border border-[#dfe6e3] dark:border-[#223238] bg-[#f6f8f7] dark:bg-[#0b1214] text-[#526562] dark:text-[#a6bbb7] text-xs font-semibold hover:text-[#0f1f1d] dark:hover:text-[#eef4f2] transition-colors whitespace-nowrap cursor-pointer"
+                className="px-3 py-1.5 rounded-lg border border-[#dde3ee] dark:border-[#1f293d] bg-[#f4f6fa] dark:bg-[#0d111a] text-[#4b5565] dark:text-[#a8b3cc] text-xs font-semibold hover:text-[#111827] dark:hover:text-[#eef2ff] transition-colors whitespace-nowrap cursor-pointer"
               >
-                {pendingInvite.from === 'self' ? 'إلغاء الدعوة' : 'رفض'}
+                {pendingInvite.from === 'self' ? 'إلغاء' : 'رفض'}
               </button>
             </div>
           </div>
@@ -80,22 +80,20 @@ export default function GameDrawer({
         {gameState?.type === 'xo' && (
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-bold text-[#0f1f1d] dark:text-[#eef4f2]">
+              <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-bold text-[#111827] dark:text-[#eef2ff]">
                 <span>إكس أو ({gameState.mySymbol})</span>
-                <span className="text-[#8aa09c] dark:text-[#556f6c]" aria-hidden="true">
-                  ·
-                </span>
-                <span className="font-mono text-xs tabular-nums text-[#526562] dark:text-[#a6bbb7]">
+                <span className="text-[#8492a6]" aria-hidden="true">·</span>
+                <span className="font-mono text-xs tabular-nums text-[#4b5565] dark:text-[#a8b3cc]">
                   أنت {gameState.scores.self} — المقابل {gameState.scores.stranger}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={onCloseGame}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#526562] dark:text-[#94aba7] hover:text-[#0f1f1d] dark:hover:text-[#eef4f2] whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#64748b] dark:text-[#9aa7c2] hover:text-[#111827] dark:hover:text-[#eef2ff] whitespace-nowrap cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>إغلاق اللعبة</span>
+                <span>إغلاق</span>
               </button>
             </div>
 
@@ -113,12 +111,12 @@ export default function GameDrawer({
                       onClick={() => onXoMove(idx)}
                       className={`h-14 rounded-xl border text-lg font-bold flex items-center justify-center transition-colors ${
                         isWinCell
-                          ? 'bg-[#0d746b] dark:bg-[#14b8a6] border-[#0d746b] dark:border-[#2dd4bf] text-white dark:text-[#071615]'
+                          ? 'bg-[#3b4cca] dark:bg-[#6366f1] border-[#3b4cca] dark:border-[#818cf8] text-white dark:text-[#0b0f19]'
                           : cell === null
                             ? canPlay
-                              ? 'bg-[#f6f8f7] dark:bg-[#0b1214] border-[#dfe6e3] dark:border-[#223238] hover:border-[#0d746b] dark:hover:border-[#2dd4bf] cursor-pointer'
-                              : 'bg-[#f6f8f7]/60 dark:bg-[#0b1214]/60 border-[#dfe6e3] dark:border-[#223238] text-[#8aa09c] dark:text-[#556f6c] cursor-default'
-                            : 'bg-[#f6f8f7] dark:bg-[#19262b] border-[#cbd6d2] dark:border-[#2e434a] text-[#0f1f1d] dark:text-[#eef4f2]'
+                              ? 'bg-[#f4f6fa] dark:bg-[#0d111a] border-[#dde3ee] dark:border-[#1f293d] hover:border-[#3b4cca] dark:hover:border-[#818cf8] cursor-pointer'
+                              : 'bg-[#f4f6fa]/60 dark:bg-[#0d111a]/60 border-[#dde3ee] dark:border-[#1f293d] text-[#8492a6] cursor-default'
+                            : 'bg-[#f4f6fa] dark:bg-[#1a2234] border-[#cbd5e1] dark:border-[#2a3650] text-[#111827] dark:text-[#eef2ff]'
                       }`}
                     >
                       {cell ?? ''}
@@ -129,24 +127,24 @@ export default function GameDrawer({
 
               <div className="flex-1 flex flex-col items-center sm:items-start gap-2.5 text-center sm:text-right">
                 {gameState.winner === null ? (
-                  <p className="text-xs sm:text-sm font-semibold text-[#526562] dark:text-[#a6bbb7]">
+                  <p className="text-xs sm:text-sm font-semibold text-[#4b5565] dark:text-[#a8b3cc]">
                     {gameState.turn === gameState.mySymbol
                       ? `دورك الآن (${gameState.mySymbol})`
                       : `دور الطرف الآخر (${gameState.turn})...`}
                   </p>
                 ) : (
                   <>
-                    <p className="text-sm font-bold text-[#0f1f1d] dark:text-[#eef4f2]">
+                    <p className="text-sm font-bold text-[#111827] dark:text-[#eef2ff]">
                       {gameState.winner === 'draw'
                         ? 'تعادل!'
                         : gameState.winner === gameState.mySymbol
-                          ? 'مبروك، فزت بهذه الجولة!'
+                          ? 'فزت بهذه الجولة!'
                           : 'فاز الطرف الآخر بهذه الجولة'}
                     </p>
                     <button
                       type="button"
                       onClick={onXoRematch}
-                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#0d746b] hover:bg-[#095c55] dark:bg-[#14b8a6] dark:hover:bg-[#2dd4bf] text-white dark:text-[#071615] text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#3b4cca] hover:bg-[#303fa8] dark:bg-[#6366f1] dark:hover:bg-[#818cf8] text-white dark:text-[#0b0f19] text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
                     >
                       <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>جولة جديدة</span>
@@ -161,22 +159,20 @@ export default function GameDrawer({
         {gameState?.type === 'rps' && (
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-bold text-[#0f1f1d] dark:text-[#eef4f2]">
+              <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-bold text-[#111827] dark:text-[#eef2ff]">
                 <span>حجر · ورقة · مقص (جولة {gameState.round})</span>
-                <span className="text-[#8aa09c] dark:text-[#556f6c]" aria-hidden="true">
-                  ·
-                </span>
-                <span className="font-mono text-xs tabular-nums text-[#526562] dark:text-[#a6bbb7]">
+                <span className="text-[#8492a6]" aria-hidden="true">·</span>
+                <span className="font-mono text-xs tabular-nums text-[#4b5565] dark:text-[#a8b3cc]">
                   أنت {gameState.scores.self} — المقابل {gameState.scores.stranger}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={onCloseGame}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#526562] dark:text-[#94aba7] hover:text-[#0f1f1d] dark:hover:text-[#eef4f2] whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#64748b] dark:text-[#9aa7c2] hover:text-[#111827] dark:hover:text-[#eef2ff] whitespace-nowrap cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>إغلاق اللعبة</span>
+                <span>إغلاق</span>
               </button>
             </div>
 
@@ -193,10 +189,10 @@ export default function GameDrawer({
                         onClick={() => onRpsPick(choice)}
                         className={`px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-bold transition-all whitespace-nowrap ${
                           picked
-                            ? 'bg-[#0d746b] dark:bg-[#14b8a6] border-[#0d746b] dark:border-[#2dd4bf] text-white dark:text-[#071615]'
+                            ? 'bg-[#3b4cca] dark:bg-[#6366f1] border-[#3b4cca] dark:border-[#818cf8] text-white dark:text-[#0b0f19]'
                             : gameState.myPick === null
-                              ? 'bg-[#f6f8f7] dark:bg-[#0b1214] border-[#dfe6e3] dark:border-[#223238] text-[#0f1f1d] dark:text-[#eef4f2] hover:border-[#0d746b] dark:hover:border-[#2dd4bf] cursor-pointer'
-                              : 'bg-[#f6f8f7]/60 dark:bg-[#0b1214]/60 border-[#dfe6e3] dark:border-[#223238] text-[#8aa09c] dark:text-[#556f6c] cursor-default'
+                              ? 'bg-[#f4f6fa] dark:bg-[#0d111a] border-[#dde3ee] dark:border-[#1f293d] text-[#111827] dark:text-[#eef2ff] hover:border-[#3b4cca] dark:hover:border-[#818cf8] cursor-pointer'
+                              : 'bg-[#f4f6fa]/60 dark:bg-[#0d111a]/60 border-[#dde3ee] dark:border-[#1f293d] text-[#8492a6] cursor-default'
                         }`}
                       >
                         {RPS_LABELS[choice]}
@@ -204,30 +200,21 @@ export default function GameDrawer({
                     );
                   })}
                 </div>
-                <p className="text-xs font-medium text-[#526562] dark:text-[#94aba7]">
+                <p className="text-xs font-medium text-[#64748b] dark:text-[#9aa7c2]">
                   {gameState.myPick
-                    ? 'تم تسجيل اختيارك سراً — بانتظار الطرف الآخر...'
+                    ? 'تم تسجيل اختيارك سراً — بانتظار المقابل...'
                     : gameState.strangerPicked
-                      ? 'الطرف الآخر اختار! اختر حركتك الآن'
+                      ? 'المقابل اختار! اختر حركتك الآن'
                       : 'اختر حركتك (تُكشف معاً)'}
                 </p>
               </div>
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="text-xs sm:text-sm font-semibold text-[#0f1f1d] dark:text-[#eef4f2]">
-                  <span>
-                    أنت: <strong>{gameState.myPick ? RPS_LABELS[gameState.myPick] : '—'}</strong>
-                  </span>
-                  <span className="mx-2 text-[#8aa09c] dark:text-[#556f6c]" aria-hidden="true">
-                    ·
-                  </span>
-                  <span>
-                    المقابل:{' '}
-                    <strong>{gameState.strangerPick ? RPS_LABELS[gameState.strangerPick] : '—'}</strong>
-                  </span>
-                  <span className="mx-2 text-[#8aa09c] dark:text-[#556f6c]" aria-hidden="true">
-                    ·
-                  </span>
+                <div className="text-xs sm:text-sm font-semibold text-[#111827] dark:text-[#eef2ff]">
+                  <span>أنت: <strong>{gameState.myPick ? RPS_LABELS[gameState.myPick] : '—'}</strong></span>
+                  <span className="mx-2 text-[#8492a6]" aria-hidden="true">·</span>
+                  <span>المقابل: <strong>{gameState.strangerPick ? RPS_LABELS[gameState.strangerPick] : '—'}</strong></span>
+                  <span className="mx-2 text-[#8492a6]" aria-hidden="true">·</span>
                   <span className="font-bold">
                     {gameState.winner === 'draw'
                       ? 'تعادل!'
@@ -239,7 +226,7 @@ export default function GameDrawer({
                 <button
                   type="button"
                   onClick={onRpsRematch}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0d746b] hover:bg-[#095c55] dark:bg-[#14b8a6] dark:hover:bg-[#2dd4bf] text-white dark:text-[#071615] text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#3b4cca] hover:bg-[#303fa8] dark:bg-[#6366f1] dark:hover:bg-[#818cf8] text-white dark:text-[#0b0f19] text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>جولة جديدة</span>
@@ -249,33 +236,36 @@ export default function GameDrawer({
           </div>
         )}
 
-        {isOpen && !gameState && !pendingInvite && (
+        {!gameState && !pendingInvite && isOpen && (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#111827] dark:text-[#eef2ff]">
+              <Dices className="w-4 h-4 text-[#3b4cca] dark:text-[#818cf8]" aria-hidden="true" />
+              <span>اختر لعبة خفيفة لتغيير الجو:</span>
+            </div>
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => onInvite('xo')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0d746b] hover:bg-[#095c55] dark:bg-[#14b8a6] dark:hover:bg-[#2dd4bf] text-white dark:text-[#071615] text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
+                className="px-3.5 py-1.5 rounded-lg border border-[#dde3ee] dark:border-[#1f293d] bg-[#f4f6fa] dark:bg-[#0d111a] text-xs font-bold text-[#111827] dark:text-[#eef2ff] hover:border-[#3b4cca] dark:hover:border-[#818cf8] transition-colors cursor-pointer"
               >
-                <Gamepad2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>العب إكس أو (X/O)</span>
+                إكس أو (X/O)
               </button>
               <button
                 type="button"
                 onClick={() => onInvite('rps')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#dfe6e3] dark:border-[#223238] bg-[#f6f8f7] dark:bg-[#0b1214] text-[#0f1f1d] dark:text-[#eef4f2] text-xs font-bold hover:border-[#0d746b] dark:hover:border-[#2dd4bf] transition-colors whitespace-nowrap cursor-pointer"
+                className="px-3.5 py-1.5 rounded-lg border border-[#dde3ee] dark:border-[#1f293d] bg-[#f4f6fa] dark:bg-[#0d111a] text-xs font-bold text-[#111827] dark:text-[#eef2ff] hover:border-[#3b4cca] dark:hover:border-[#818cf8] transition-colors cursor-pointer"
               >
-                <Dices className="w-3.5 h-3.5 text-[#0d746b] dark:text-[#2dd4bf]" aria-hidden="true" />
-                <span>حجر · ورقة · مقص</span>
+                حجر · ورقة · مقص
+              </button>
+              <button
+                type="button"
+                onClick={onCloseDrawer}
+                aria-label="إغلاق قائمة الألعاب"
+                className="p-1.5 rounded-lg text-[#64748b] hover:text-[#111827] dark:hover:text-[#eef2ff] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
               </button>
             </div>
-            <button
-              type="button"
-              onClick={onCloseDrawer}
-              className="text-xs font-medium text-[#526562] dark:text-[#94aba7] hover:text-[#0f1f1d] dark:hover:text-[#eef4f2] whitespace-nowrap cursor-pointer"
-            >
-              إخفاء
-            </button>
           </div>
         )}
       </div>

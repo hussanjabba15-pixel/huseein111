@@ -2,7 +2,8 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "IBM Plex Sans Arabic", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-display: "Alexandria", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --font-sans: "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
@@ -10,6 +11,33 @@
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: #f5f7fc;
+    color: #0f172a;
+  }
+
+  html.dark body {
+    background-color: #0a0f1d;
+    color: #eef2ff;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+  }
+
+  :focus-visible {
+    outline: 2px solid rgba(67, 83, 229, 0.55);
+    outline-offset: 2px;
   }
 }
 
@@ -18,16 +46,36 @@
   -webkit-overflow-scrolling: touch;
 }
 
-.samar-canvas {
+.fadfad-canvas {
+  background-color: #f5f7fc;
   background-image:
-    radial-gradient(60% 45% at 85% 0%, rgba(13, 116, 107, 0.08), transparent 70%),
-    radial-gradient(45% 40% at 10% 18%, rgba(217, 119, 6, 0.05), transparent 72%);
+    radial-gradient(60% 45% at 88% 0%, rgba(67, 83, 229, 0.11), transparent 72%),
+    radial-gradient(48% 40% at 6% 16%, rgba(15, 139, 118, 0.08), transparent 74%),
+    radial-gradient(45% 35% at 50% 95%, rgba(139, 92, 246, 0.06), transparent 76%);
 }
 
-html.dark .samar-canvas {
+html.dark .fadfad-canvas {
+  background-color: #0a0f1d;
   background-image:
-    radial-gradient(55% 45% at 85% 0%, rgba(20, 184, 166, 0.1), transparent 70%),
-    radial-gradient(45% 40% at 10% 18%, rgba(245, 158, 11, 0.05), transparent 72%);
+    radial-gradient(58% 46% at 84% 0%, rgba(99, 102, 241, 0.2), transparent 72%),
+    radial-gradient(46% 38% at 10% 18%, rgba(45, 212, 191, 0.11), transparent 74%),
+    radial-gradient(44% 34% at 55% 96%, rgba(167, 139, 250, 0.09), transparent 78%);
+}
+
+/* Subtle polished scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.28);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(67, 83, 229, 0.48);
 }
 
 @keyframes fadeIn {
@@ -41,15 +89,32 @@ html.dark .samar-canvas {
   }
 }
 
+@keyframes calmBreathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.18);
+    opacity: 1;
+  }
+}
+
 .animate-fadeIn {
   animation: fadeIn 160ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-breathe {
+  animation: calmBreathe 6s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
-  .animate-fadeIn {
+  .animate-fadeIn,
+  .animate-breathe {
     animation: none;
   }
 }

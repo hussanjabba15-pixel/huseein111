@@ -5,34 +5,48 @@ import FriendsModal from './components/FriendsModal';
 import GenderModal from './components/GenderModal';
 import GeoBlockedScreen from './components/GeoBlockedScreen';
 import LandingPage from './components/LandingPage';
+import MaintenanceScreen from './components/MaintenanceScreen';
 import {
   buildApiHeaders,
   clearExpatPass,
+  getCachedDmHistory,
   getExpatPass,
   getInitialTheme,
   getOrCreateUserUuid,
   getStoredFriends,
   getStoredGender,
   getStoredInterests,
+  getStoredRole,
   getStoredShortCode,
   getStoredUserToken,
   mergeFriendsLists,
   renameFriendInList,
+  saveCachedDmHistory,
   saveExpatPass,
   saveShortCode,
   saveStoredFriends,
+  saveStoredGender,
   saveStoredInterests,
+  saveStoredRole,
   saveTheme,
   saveUserToken,
+  saveUserUuid,
   upsertFriend,
 } from './lib/storage';
+import { Megaphone, X } from 'lucide-react';
 import type {
+  BlockedUserItem,
+  ChatRole,
   DmMessage,
   FriendItem,
   Gender,
   GeoAccess,
   PendingFriendRequest,
+  PublicAdsPayload,
+  SiteAnnouncement,
+  StaffRole,
   ThemeMode,
+  UserBadge,
 } from './types';
 
 export default function App() {
@@ -41,6 +55,7 @@ export default function App() {
   const [geoAccess, setGeoAccess] = useState<GeoAccess | null>(null);
   const [geoError, setGeoError] = useState<string | null>(null);
   const [view, setView] = useState<'landing' | 'chat'>('landing');
+  const [selectedRole, setSelectedRole] = useState<ChatRole>(() => getStoredRole());
   const [selectedInterests, setSelectedInterests] = useState<string[]>(() =>
     typeof window !== 'undefined' ? getStoredInterests() : []
   );
@@ -49,10 +64,21 @@ export default function App() {
     () => typeof window !== 'undefined' && window.location.pathname === '/admin'
   );
 
-  const [userUuid] = useState<string>(() => getOrCreateUserUuid());
+  const [userUuid, setUserUuid] = useState<string>(() => getOrCreateUserUuid());
   const [userShortCode, setUserShortCode] = useState<string | null>(() => getStoredShortCode());
+  const [selfBadge, setSelfBadge] = useState<UserBadge | null>(null);
+  const [selfStaffRole, setSelfStaffRole] = useState<StaffRole | null>(null);
+  const [selfBio, setSelfBio] = useState('');
+  const [selfDisplayName, setSelfDisplayName] = useState('');
+  const [selfSecretMode, setSelfSecretMode] = useState(false);
+  const [invitesCount, setInvitesCount] = useState(0);
+  const [announcement, setAnnouncement] = useState<SiteAnnouncement | null>(null);
+  const [dismissedAnnouncementAt, setDismissedAnnouncementAt] = useState<number>(0);
+  const [adsData, setAdsData] = useState<PublicAdsPayload | null>(null);
+  const [dailyQuestion, setDailyQuestion] = useState('');
   const [friends, setFriends] = useState<FriendItem[]>(() => getStoredFriends());
   const [pendingRequests, setPendingRequests] = useState<PendingFriendRequest[]>([]);
+  const [blockedUsers, setBlockedUsers] = useState<BlockedUserItem[]>([]);
   const [friendsModalOpen, setFriendsModalOpen] = useState(false);
   const [activeDmFriend, setActiveDmFriend] = useState<FriendItem | null>(null);
   const [dmHistory, setDmHistory] = useState<DmMessage[]>([]);
@@ -62,6 +88,7 @@ export default function App() {
 
   const wsSenderRef = useRef<((payload: unknown) => boolean) | null>(null);
   const activeDmFriendRef = useRef<FriendItem | null>(null);
+  const referralSentRef = useRef(false);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -72,21 +99,35 @@ export default function App() {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   }, []);
 
+  const handleSelectRole = useCallback((role: ChatRole) => {
+    setSelectedRole(role);
+    saveStoredRole(role);
+  }, []);
+
   useEffect(() => {
     activeDmFriendRef.current = activeDmFriend;
   }, [activeDmFriend]);
 
   const handleServerFriendsList = useCallback(
-    (serverFriends: FriendItem[], serverPending: PendingFriendRequest[]) => {
+    (
+      serverFriends: FriendItem[],
+      serverPending: PendingFriendRequest[],
+      serverBlocked?: BlockedUserItem[]
+    ) => {
+      const normalized = serverFriends || [];
+      saveStoredFriends(normalized);
       setFriends((prev) => {
-        const merged = mergeFriendsLists(
-          prev.length > 0 ? prev : getStoredFriends(),
-          serverFriends || []
-        );
-        saveStoredFriends(merged);
-        return merged;
+        if (normalized.length === 0 && prev.length > 0 && serverBlocked !== undefined) {
+          return [];
+        }
+        return serverBlocked !== undefined
+          ? normalized
+          : mergeFriendsLists(prev.length > 0 ? prev : getStoredFriends(), normalized);
       });
       setPendingRequests(serverPending || []);
+      if (Array.isArray(serverBlocked)) {
+        setBlockedUsers(serverBlocked);
+      }
     },
     []
   );
@@ -108,13 +149,19 @@ export default function App() {
   }, []);
 
   const handleServerDmHistory = useCallback((friendUserId: string, messages: DmMessage[]) => {
+    const safe = messages || [];
+    saveCachedDmHistory(friendUserId, safe);
     if (activeDmFriendRef.current?.userId === friendUserId) {
-      setDmHistory(messages || []);
+      setDmHistory(safe);
     }
   }, []);
 
   const handleServerDmMessage = useCallback(
     (friendUserId: string, message: DmMessage, notifyUnread: boolean) => {
+      const existingCached = getCachedDmHistory(friendUserId) as DmMessage[];
+      if (!existingCached.some((m) => m.id === message.id)) {
+        saveCachedDmHistory(friendUserId, [...existingCached, message]);
+      }
       if (activeDmFriendRef.current?.userId === friendUserId) {
         setDmHistory((prev) =>
           prev.some((m) => m.id === message.id) ? prev : [...prev, message]
@@ -129,7 +176,6 @@ export default function App() {
   const syncFriendsHttp = useCallback(
     async (touchPresence = true) => {
       try {
-        const localFriends = getStoredFriends();
         const res = await fetch('/api/friends/sync', {
           method: 'POST',
           cache: 'no-store',
@@ -138,26 +184,108 @@ export default function App() {
             userUuid,
             userToken: getStoredUserToken(),
             gender: userGender,
-            friends: localFriends,
             touchPresence,
           }),
         });
         if (!res.ok) return;
         const data = await res.json();
         if (!data.ok) return;
+        if (typeof data.reissuedUserId === 'string') {
+          saveUserUuid(data.reissuedUserId);
+          setUserUuid(data.reissuedUserId);
+        }
         if (typeof data.userToken === 'string') saveUserToken(data.userToken);
         if (typeof data.shortCode === 'string') {
           saveShortCode(data.shortCode);
           setUserShortCode(data.shortCode);
         }
-        handleServerFriendsList(data.friends || [], data.pending || []);
+        handleServerFriendsList(
+          data.friends || [],
+          data.pending || [],
+          Array.isArray(data.blocked) ? data.blocked : undefined
+        );
       } catch {}
     },
     [handleServerFriendsList, userGender, userUuid]
   );
 
+  const syncProfileHttp = useCallback(async () => {
+    const tok = getStoredUserToken();
+    if (!tok) return;
+    try {
+      const res = await fetch('/api/profile/me', {
+        cache: 'no-store',
+        headers: { ...buildApiHeaders(), 'x-user-token': tok },
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.ok && data.profile) {
+        setSelfBadge(data.profile.badge || null);
+        setSelfStaffRole(data.profile.staffRole || null);
+        setSelfBio(data.profile.bio || '');
+        setSelfDisplayName(data.profile.displayName || '');
+        setSelfSecretMode(Boolean(data.profile.secretMode));
+        setInvitesCount(typeof data.profile.invitesCount === 'number' ? data.profile.invitesCount : 0);
+        if (typeof data.profile.shortCode === 'string') {
+          saveShortCode(data.profile.shortCode);
+          setUserShortCode(data.profile.shortCode);
+        }
+      }
+    } catch {}
+  }, []);
+
+  const handleSelfProfileUpdated = useCallback(
+    (payload: {
+      badge?: UserBadge | null;
+      staffRole?: StaffRole | null;
+      bio?: string;
+      displayName?: string;
+      secretMode?: boolean;
+      shortCode?: string;
+      gender?: Gender | null;
+      role?: ChatRole;
+    }) => {
+      if ('badge' in payload) setSelfBadge(payload.badge || null);
+      if ('staffRole' in payload) setSelfStaffRole(payload.staffRole || null);
+      if (typeof payload.bio === 'string') setSelfBio(payload.bio);
+      if (typeof payload.displayName === 'string') setSelfDisplayName(payload.displayName);
+      if (typeof payload.secretMode === 'boolean') setSelfSecretMode(payload.secretMode);
+      if (typeof payload.shortCode === 'string' && payload.shortCode) {
+        saveShortCode(payload.shortCode);
+        setUserShortCode(payload.shortCode);
+      }
+      if ('gender' in payload) {
+        const nextGender = payload.gender === 'boy' || payload.gender === 'girl' ? payload.gender : null;
+        setUserGender(nextGender);
+        saveStoredGender(nextGender);
+      }
+      if (payload.role === 'venter' || payload.role === 'listener' || payload.role === 'chat') {
+        setSelectedRole(payload.role);
+        saveStoredRole(payload.role);
+      }
+    },
+    []
+  );
+
+  const handleMaintenanceFromWs = useCallback(
+    (payload: { maintenanceMode: boolean; maintenanceMessage?: string; maintenanceEta?: string }) => {
+      setGeoAccess((prev) =>
+        prev
+          ? {
+              ...prev,
+              maintenanceMode: payload.maintenanceMode,
+              maintenanceMessage: payload.maintenanceMessage ?? prev.maintenanceMessage,
+              maintenanceEta: payload.maintenanceEta ?? prev.maintenanceEta,
+            }
+          : prev
+      );
+    },
+    []
+  );
+
   const handleSelectGender = useCallback((gender: Gender) => {
     setUserGender(gender);
+    saveStoredGender(gender);
   }, []);
 
   const handleStartChat = useCallback(() => {
@@ -176,12 +304,29 @@ export default function App() {
     setAdminOpen(true);
   }, []);
 
+  const refreshAdsHttp = useCallback(async () => {
+    try {
+      const res = await fetch('/api/ads', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.ok) {
+        setAdsData({
+          masterEnabled: Boolean(data.masterEnabled),
+          rotateSeconds: typeof data.rotateSeconds === 'number' ? data.rotateSeconds : 8,
+          ads: Array.isArray(data.ads) ? data.ads : [],
+        });
+      }
+    } catch {}
+  }, []);
+
   const handleCloseAdmin = useCallback(() => {
     setAdminOpen(false);
+    syncProfileHttp();
+    refreshAdsHttp();
     if (window.location.pathname === '/admin') {
       window.history.replaceState(null, '', '/');
     }
-  }, []);
+  }, [refreshAdsHttp, syncProfileHttp]);
 
   const checkAccess = useCallback(async (isRetry = false, overrideToken?: string) => {
     if (isRetry) setRetryingGeo(true);
@@ -205,6 +350,9 @@ export default function App() {
         clearExpatPass();
       }
       setGeoAccess(data);
+      setAnnouncement(data.announcement || null);
+      if (data.ads) setAdsData(data.ads);
+      setDailyQuestion(typeof data.dailyQuestion === 'string' ? data.dailyQuestion : '');
     } catch {
       setGeoError('تعذر الاتصال بخادم التحقق الجغرافي. يرجى المحاولة مرة أخرى.');
     } finally {
@@ -219,9 +367,31 @@ export default function App() {
 
   useEffect(() => {
     if (geoAccess?.allowed) {
-      syncFriendsHttp(true);
+      syncFriendsHttp(true).then(async () => {
+        await syncProfileHttp();
+        if (referralSentRef.current || typeof window === 'undefined') return;
+        const params = new URLSearchParams(window.location.search);
+        const ref = params.get('ref')?.trim();
+        if (!ref) return;
+        referralSentRef.current = true;
+        try {
+          await fetch('/api/referral', {
+            method: 'POST',
+            headers: buildApiHeaders(),
+            body: JSON.stringify({
+              userUuid,
+              userToken: getStoredUserToken(),
+              ref,
+            }),
+          });
+          params.delete('ref');
+          const nextQs = params.toString();
+          const nextUrl = `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}${window.location.hash}`;
+          window.history.replaceState(null, '', nextUrl);
+        } catch {}
+      });
     }
-  }, [geoAccess?.allowed, syncFriendsHttp]);
+  }, [geoAccess?.allowed, syncFriendsHttp, syncProfileHttp, userUuid]);
 
   useEffect(() => {
     if (!geoAccess?.allowed || view !== 'landing') return;
@@ -247,7 +417,6 @@ export default function App() {
           cache: 'no-store',
           headers: buildApiHeaders(),
           body: JSON.stringify({
-            userUuid,
             userToken: getStoredUserToken(),
             friendUserId: targetId,
           }),
@@ -255,7 +424,9 @@ export default function App() {
         if (!res.ok) return;
         const data = await res.json();
         if (data.ok && activeDmFriendRef.current?.userId === targetId) {
-          setDmHistory(data.messages || []);
+          const serverMsgs: DmMessage[] = data.messages || [];
+          saveCachedDmHistory(targetId, serverMsgs);
+          setDmHistory(serverMsgs);
         }
       } catch {}
     };
@@ -263,16 +434,15 @@ export default function App() {
       if (document.visibilityState === 'visible') poll();
     }, 3500);
     return () => window.clearInterval(id);
-  }, [activeDmFriend, friendsModalOpen, geoAccess?.allowed, userUuid, view]);
+  }, [activeDmFriend, friendsModalOpen, geoAccess?.allowed, view]);
 
   useEffect(() => {
     const onPageHide = () => {
       if (!geoAccess?.allowed) return;
+      const tok = getStoredUserToken();
+      if (!tok) return;
       try {
-        const payload = JSON.stringify({
-          userUuid,
-          userToken: getStoredUserToken(),
-        });
+        const payload = JSON.stringify({ userToken: tok });
         navigator.sendBeacon(
           '/api/friends/offline',
           new Blob([payload], { type: 'application/json' })
@@ -281,7 +451,7 @@ export default function App() {
     };
     window.addEventListener('pagehide', onPageHide);
     return () => window.removeEventListener('pagehide', onPageHide);
-  }, [geoAccess?.allowed, userUuid]);
+  }, [geoAccess?.allowed]);
 
   const handleExpatUnlocked = useCallback(
     (token: string, access?: GeoAccess) => {
@@ -301,7 +471,7 @@ export default function App() {
   const handleOpenFriends = useCallback(() => {
     setFriendsModalOpen(true);
     setDmError(null);
-    if (!wsSenderRef.current?.({ type: 'friend:sync', friends: getStoredFriends() })) {
+    if (!wsSenderRef.current?.({ type: 'friend:sync' })) {
       syncFriendsHttp(true);
     }
   }, [syncFriendsHttp]);
@@ -321,7 +491,6 @@ export default function App() {
             cache: 'no-store',
             headers: buildApiHeaders(),
             body: JSON.stringify({
-              userUuid,
               userToken: getStoredUserToken(),
               fromUserId,
               accept,
@@ -333,37 +502,37 @@ export default function App() {
         } catch {}
       }
     },
-    [handleServerFriendsList, userUuid]
+    [handleServerFriendsList]
   );
 
-  const handleOpenDm = useCallback(
-    async (friend: FriendItem) => {
-      setActiveDmFriend(friend);
-      setDmHistory([]);
-      setDmError(null);
-      setUnreadFriendIds((prev) => prev.filter((id) => id !== friend.userId));
-      if (!wsSenderRef.current?.({ type: 'friend:dm_history', friendUserId: friend.userId })) {
-        try {
-          const res = await fetch('/api/friends/dm/history', {
-            method: 'POST',
-            cache: 'no-store',
-            headers: buildApiHeaders(),
-            body: JSON.stringify({
-              userUuid,
-              userToken: getStoredUserToken(),
-              friendUserId: friend.userId,
-            }),
-          });
-          if (!res.ok) return;
-          const data = await res.json();
-          if (data.ok && activeDmFriendRef.current?.userId === friend.userId) {
-            setDmHistory(data.messages || []);
-          }
-        } catch {}
+  const handleOpenDm = useCallback(async (friend: FriendItem) => {
+    setActiveDmFriend(friend);
+    const cached = getCachedDmHistory(friend.userId) as DmMessage[];
+    setDmHistory(cached);
+    setDmError(null);
+    setUnreadFriendIds((prev) => prev.filter((id) => id !== friend.userId));
+    wsSenderRef.current?.({ type: 'friend:dm_history', friendUserId: friend.userId });
+    try {
+      const res = await fetch('/api/friends/dm/history', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: buildApiHeaders(),
+        body: JSON.stringify({
+          userToken: getStoredUserToken(),
+          friendUserId: friend.userId,
+        }),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.ok) {
+        const msgs: DmMessage[] = data.messages || [];
+        saveCachedDmHistory(friend.userId, msgs);
+        if (activeDmFriendRef.current?.userId === friend.userId) {
+          setDmHistory(msgs);
+        }
       }
-    },
-    [userUuid]
-  );
+    } catch {}
+  }, []);
 
   const handleCloseDm = useCallback(() => {
     setActiveDmFriend(null);
@@ -371,40 +540,38 @@ export default function App() {
     setDmError(null);
   }, []);
 
-  const handleSendDm = useCallback(
-    async (friendUserId: string, text: string) => {
-      setDmError(null);
-      if (!wsSenderRef.current?.({ type: 'friend:dm_send', friendUserId, text })) {
-        try {
-          const res = await fetch('/api/friends/dm/send', {
-            method: 'POST',
-            cache: 'no-store',
-            headers: buildApiHeaders(),
-            body: JSON.stringify({
-              userUuid,
-              userToken: getStoredUserToken(),
-              friendUserId,
-              text,
-            }),
-          });
-          const data = await res.json();
-          if (!res.ok || !data.ok) {
-            setDmError(
-              typeof data.message === 'string' ? data.message : 'تعذر إرسال الرسالة.'
-            );
-            return;
-          }
-          if (data.message && typeof data.message === 'object') {
-            const msg: DmMessage = data.message;
-            setDmHistory((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-          }
-        } catch {
-          setDmError('تعذر الاتصال بالخادم لإرسال الرسالة.');
+  const handleSendDm = useCallback(async (friendUserId: string, text: string) => {
+    setDmError(null);
+    if (!wsSenderRef.current?.({ type: 'friend:dm_send', friendUserId, text })) {
+      try {
+        const res = await fetch('/api/friends/dm/send', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: buildApiHeaders(),
+          body: JSON.stringify({
+            userToken: getStoredUserToken(),
+            friendUserId,
+            text,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          setDmError(typeof data.message === 'string' ? data.message : 'تعذر إرسال الرسالة.');
+          return;
         }
+        if (data.message && typeof data.message === 'object') {
+          const msg: DmMessage = data.message;
+          const cached = getCachedDmHistory(friendUserId) as DmMessage[];
+          if (!cached.some((m) => m.id === msg.id)) {
+            saveCachedDmHistory(friendUserId, [...cached, msg]);
+          }
+          setDmHistory((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+        }
+      } catch {
+        setDmError('تعذر الاتصال بالخادم لإرسال الرسالة.');
       }
-    },
-    [userUuid]
-  );
+    }
+  }, []);
 
   const handleRenameFriend = useCallback((userId: string, nickname: string) => {
     setFriends((prev) => renameFriendInList(prev, userId, nickname));
@@ -416,8 +583,9 @@ export default function App() {
 
   const handleExitHome = useCallback(() => {
     setView('landing');
-    syncFriendsHttp(true);
-  }, [syncFriendsHttp]);
+    syncFriendsHttp(true).then(() => syncProfileHttp());
+    checkAccess(true);
+  }, [checkAccess, syncFriendsHttp, syncProfileHttp]);
 
   const handleGeoBlockedFromWs = useCallback((geo: GeoAccess) => {
     clearExpatPass();
@@ -430,28 +598,26 @@ export default function App() {
   let mainContent: React.ReactNode;
   if (loadingGeo) {
     mainContent = (
-      <div className="min-h-screen bg-[#f6f8f7] dark:bg-[#0b1214] text-[#0f1f1d] dark:text-[#eef4f2] flex flex-col items-center justify-center px-6">
+      <div className="min-h-screen bg-[#f4f6fa] dark:bg-[#0d111a] text-[#111827] dark:text-[#eef2ff] flex flex-col items-center justify-center px-6">
         <div className="space-y-4 text-center">
-          <div className="w-7 h-7 mx-auto rounded-full border-2 border-[#dfe6e3] dark:border-[#223238] border-t-[#0d746b] dark:border-t-[#2dd4bf] animate-spin" />
-          <p className="text-sm text-[#526562] dark:text-[#94aba7]">
-            جاري التحقق من الموقع الجغرافي...
-          </p>
+          <div className="w-7 h-7 mx-auto rounded-full border-2 border-[#dde3ee] dark:border-[#1f293d] border-t-[#3b4cca] dark:border-t-[#818cf8] animate-spin" />
+          <p className="text-sm text-[#64748b] dark:text-[#9aa7c2]">جاري فحص الاتصال بدرع الحماية...</p>
         </div>
       </div>
     );
   } else if (geoError || !geoAccess) {
     mainContent = (
-      <div className="min-h-screen bg-[#f6f8f7] dark:bg-[#0b1214] text-[#0f1f1d] dark:text-[#eef4f2] flex flex-col items-center justify-center px-6">
+      <div className="min-h-screen bg-[#f4f6fa] dark:bg-[#0d111a] text-[#111827] dark:text-[#eef2ff] flex flex-col items-center justify-center px-6">
         <div className="max-w-md text-center space-y-4">
-          <p className="text-base font-bold text-[#0f1f1d] dark:text-[#eef4f2]">تعذر إتمام الفحص</p>
-          <p className="text-sm text-[#526562] dark:text-[#94aba7]">
+          <p className="text-base font-bold">تعذر إتمام الفحص</p>
+          <p className="text-sm text-[#64748b] dark:text-[#9aa7c2]">
             {geoError || 'حدث خطأ غير متوقع أثناء التحقق من اتصالك.'}
           </p>
           <button
             type="button"
             onClick={() => checkAccess(true)}
             disabled={retryingGeo}
-            className="px-5 py-2.5 rounded-xl bg-[#0d746b] hover:bg-[#095c55] dark:bg-[#14b8a6] dark:hover:bg-[#2dd4bf] text-white dark:text-[#071615] text-sm font-bold transition-colors cursor-pointer"
+            className="px-5 py-2.5 rounded-xl bg-[#3b4cca] hover:bg-[#303fa8] dark:bg-[#6366f1] text-white dark:text-[#0b0f19] text-sm font-bold transition-colors cursor-pointer"
           >
             {retryingGeo ? 'جاري المحاولة...' : 'إعادة المحاولة'}
           </button>
@@ -470,10 +636,28 @@ export default function App() {
         onSecretAdminTrigger={handleOpenAdmin}
       />
     );
+  } else if (
+    geoAccess.maintenanceMode &&
+    !adminOpen &&
+    selfStaffRole !== 'owner' &&
+    selfStaffRole !== 'admin'
+  ) {
+    mainContent = (
+      <MaintenanceScreen
+        message={geoAccess.maintenanceMessage}
+        eta={geoAccess.maintenanceEta}
+        retrying={retryingGeo}
+        theme={theme}
+        onRetry={() => checkAccess(true)}
+        onToggleTheme={handleToggleTheme}
+        onSecretAdminTrigger={handleOpenAdmin}
+      />
+    );
   } else if (view === 'chat') {
     mainContent = (
       <ChatRoom
         initialOnlineCount={geoAccess.onlineCount}
+        selectedRole={selectedRole}
         selectedInterests={selectedInterests}
         userGender={userGender}
         userUuid={userUuid}
@@ -490,6 +674,11 @@ export default function App() {
         onServerDmHistory={handleServerDmHistory}
         onServerDmMessage={handleServerDmMessage}
         onServerDmError={handleDmError}
+        onSelfProfileUpdated={handleSelfProfileUpdated}
+        onAnnouncement={(ann) => setAnnouncement(ann)}
+        adsData={adsData}
+        onAdsUpdated={(nextAds) => setAdsData(nextAds)}
+        onMaintenance={handleMaintenanceFromWs}
         onExitHome={handleExitHome}
         onGeoBlocked={handleGeoBlockedFromWs}
       />
@@ -498,14 +687,34 @@ export default function App() {
     mainContent = (
       <LandingPage
         onlineCount={geoAccess.onlineCount}
+        activeRooms={geoAccess.activeRooms || 0}
+        ventWallEnabled={geoAccess.ventWallEnabled !== false}
+        maintenanceMode={Boolean(geoAccess.maintenanceMode)}
+        userUuid={userUuid}
+        selectedRole={selectedRole}
         selectedInterests={selectedInterests}
         userShortCode={userShortCode}
+        selfBadge={selfBadge}
+        selfStaffRole={selfStaffRole}
+        selfBio={selfBio}
+        selfDisplayName={selfDisplayName}
+        selfSecretMode={selfSecretMode}
+        invitesCount={invitesCount}
+        dailyQuestion={dailyQuestion}
+        adsData={adsData}
+        secretNameBanMinutes={geoAccess.secretNameBanMinutes || 15}
         friendsCount={friends.length}
         onlineFriendsCount={onlineFriendsCount}
         pendingRequestsCount={pendingRequests.length + unreadFriendIds.length}
         theme={theme}
         onToggleTheme={handleToggleTheme}
+        onSelectRole={handleSelectRole}
         onToggleInterest={handleToggleInterest}
+        onBioUpdated={(bio) => setSelfBio(bio)}
+        onProfileSettingsUpdated={(settings) => {
+          if (typeof settings.displayName === 'string') setSelfDisplayName(settings.displayName);
+          if (typeof settings.secretMode === 'boolean') setSelfSecretMode(settings.secretMode);
+        }}
         onStartChat={handleStartChat}
         onOpenFriends={handleOpenFriends}
         onSecretAdminTrigger={handleOpenAdmin}
@@ -513,14 +722,43 @@ export default function App() {
     );
   }
 
+  const showAnnouncement = Boolean(
+    geoAccess?.allowed &&
+      announcement?.text &&
+      announcement.updatedAt !== dismissedAnnouncementAt
+  );
+
   return (
     <>
+      {showAnnouncement && announcement && (
+        <div
+          role="status"
+          className="relative z-40 bg-gradient-to-l from-amber-600 via-amber-500 to-yellow-500 text-slate-950 px-4 py-2 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-xs"
+        >
+          <Megaphone className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span className="text-center leading-snug">{announcement.text}</span>
+          {announcement.authorShortCode && (
+            <span className="hidden sm:inline text-[11px] font-mono opacity-80" dir="ltr">
+              — #{announcement.authorShortCode}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => setDismissedAnnouncementAt(announcement.updatedAt)}
+            aria-label="إغلاق الإعلان"
+            className="absolute left-3 p-1 rounded-lg hover:bg-black/10 transition-colors cursor-pointer touch-manipulation"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       {mainContent}
       {geoAccess?.allowed && (
         <FriendsModal
           isOpen={friendsModalOpen}
           friends={friends}
           pendingRequests={pendingRequests}
+          blockedUsers={blockedUsers}
           activeDmFriend={activeDmFriend}
           dmHistory={dmHistory}
           currentUserId={userUuid}
@@ -536,10 +774,24 @@ export default function App() {
           onSendDm={handleSendDm}
           onRespondRequest={handleRespondFriendRequest}
           onRenameFriend={handleRenameFriend}
+          onFriendsUpdated={handleServerFriendsList}
         />
       )}
-      {!userGender && geoAccess?.allowed && <GenderModal onSelectGender={handleSelectGender} />}
-      {adminOpen && <AdminModal onClose={handleCloseAdmin} />}
+      {!userGender &&
+        geoAccess?.allowed &&
+        !(geoAccess.maintenanceMode && selfStaffRole !== 'owner' && selfStaffRole !== 'admin') && (
+          <GenderModal onSelectGender={handleSelectGender} />
+        )}
+      {adminOpen && (
+        <AdminModal
+          onClose={handleCloseAdmin}
+          currentUserId={userUuid}
+          onSelfBadgeUpdated={(badge, staffRole) => {
+            setSelfBadge(badge);
+            setSelfStaffRole(staffRole);
+          }}
+        />
+      )}
     </>
   );
 }

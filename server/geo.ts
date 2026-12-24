@@ -1,4 +1,5 @@
 import type { IncomingMessage } from 'http';
+import net from 'net';
 
 export interface GeoInfo {
   allowed: boolean;
@@ -6,7 +7,9 @@ export interface GeoInfo {
   countryName: string;
   city: string;
   ipMasked: string;
-  reason: 'IRAQ_IP' | 'LOCAL_DEV' | 'NON_IRAQ_IP' | 'EXPAT_PASS';
+  isProxy: boolean;
+  isHosting: boolean;
+  reason: 'IRAQ_IP' | 'LOCAL_DEV' | 'NON_IRAQ_IP' | 'EXPAT_PASS' | 'IP_BLOCKED' | 'VPN_BLOCKED';
 }
 
 const ARABIC_COUNTRIES: Record<string, string> = {
@@ -53,10 +56,21 @@ interface CachedGeo {
   countryCode: string;
   countryName: string;
   city: string;
+  isProxy: boolean;
+  isHosting: boolean;
   expiresAt: number;
 }
 
 const geoCache = new Map<string, CachedGeo>();
+const MAX_GEO_CACHE_SIZE = 2000;
+
+function setGeoCache(ip: string, entry: CachedGeo): void {
+  if (geoCache.size >= MAX_GEO_CACHE_SIZE) {
+    const firstKey = geoCache.keys().next().value;
+    if (firstKey) geoCache.delete(firstKey);
+  }
+  geoCache.set(ip, entry);
+}
 
 export function extractClientIp(req: IncomingMessage): string {
   const cfIp = req.headers['cf-connecting-ip'];
@@ -126,53 +140,39 @@ export function maskIp(ip: string): string {
   return ip;
 }
 
-async function lookupGeoIp(ip: string): Promise<{ countryCode: string; countryName: string; city: string }> {
+async function lookupGeoIp(ip: string): Promise<{
+  countryCode: string;
+  countryName: string;
+  city: string;
+  isProxy: boolean;
+  isHosting: boolean;
+}> {
+  if (net.isIP(ip) === 0) {
+    return {
+      countryCode: 'IQ',
+      countryName: 'العراق',
+      city: '',
+      isProxy: false,
+      isHosting: false,
+    };
+  }
   const cached = geoCache.get(ip);
   if (cached && cached.expiresAt > Date.now()) {
     return {
       countryCode: cached.countryCode,
       countryName: cached.countryName,
       city: cached.city,
+      isProxy: cached.isProxy,
+      isHosting: cached.isHosting,
     };
   }
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 2400);
-
-  try {
-    const res = await fetch(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,countryCode,country,city`, {
-      signal: controller.signal,
-    });
-    if (res.ok) {
-      const data = (await res.json()) as {
-        status?: string;
-        countryCode?: string;
-        country?: string;
-        city?: string;
-      };
-      if (data.status === 'success' && data.countryCode) {
-        const cc = data.countryCode.toUpperCase();
-        const result = {
-          countryCode: cc,
-          countryName: ARABIC_COUNTRIES[cc] || data.country || cc,
-          city: data.city || '',
-        };
-        geoCache.set(ip, { ...result, expiresAt: Date.now() + 15 * 60 * 1000 });
-        return result;
-      }
-    }
-  } catch {
-    // Fallback below
-  } finally {
-    clearTimeout(timeout);
-  }
-
-  // Secondary fast fallback: ipwho.is
-  const controller2 = new AbortController();
-  const timeout2 = setTimeout(() => controller2.abort(), 2400);
+  // Primary HTTPS lookup: ipwho.is (returns security.proxy / vpn / hosting flags)
+  const controller1 = new AbortController();
+  const timeout1 = setTimeout(() => controller1.abort(), 2400);
   try {
     const res = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, {
-      signal: controller2.signal,
+      signal: controller1.signal,
     });
     if (res.ok) {
       const data = (await res.json()) as {
@@ -180,6 +180,7 @@ async function lookupGeoIp(ip: string): Promise<{ countryCode: string; countryNa
         country_code?: string;
         country?: string;
         city?: string;
+        security?: { vpn?: boolean; proxy?: boolean; tor?: boolean; hosting?: boolean };
       };
       if (data.success && data.country_code) {
         const cc = data.country_code.toUpperCase();
@@ -187,8 +188,46 @@ async function lookupGeoIp(ip: string): Promise<{ countryCode: string; countryNa
           countryCode: cc,
           countryName: ARABIC_COUNTRIES[cc] || data.country || cc,
           city: data.city || '',
+          isProxy: Boolean(data.security?.vpn || data.security?.proxy || data.security?.tor),
+          isHosting: Boolean(data.security?.hosting),
         };
-        geoCache.set(ip, { ...result, expiresAt: Date.now() + 15 * 60 * 1000 });
+        setGeoCache(ip, { ...result, expiresAt: Date.now() + 15 * 60 * 1000 });
+        return result;
+      }
+    }
+  } catch {
+    // Fallback below
+  } finally {
+    clearTimeout(timeout1);
+  }
+
+  // Secondary fallback: ip-api.com
+  const controller2 = new AbortController();
+  const timeout2 = setTimeout(() => controller2.abort(), 2400);
+  try {
+    const res = await fetch(
+      `http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,countryCode,country,city,proxy,hosting`,
+      { signal: controller2.signal }
+    );
+    if (res.ok) {
+      const data = (await res.json()) as {
+        status?: string;
+        countryCode?: string;
+        country?: string;
+        city?: string;
+        proxy?: boolean;
+        hosting?: boolean;
+      };
+      if (data.status === 'success' && data.countryCode) {
+        const cc = data.countryCode.toUpperCase();
+        const result = {
+          countryCode: cc,
+          countryName: ARABIC_COUNTRIES[cc] || data.country || cc,
+          city: data.city || '',
+          isProxy: Boolean(data.proxy),
+          isHosting: Boolean(data.hosting),
+        };
+        setGeoCache(ip, { ...result, expiresAt: Date.now() + 15 * 60 * 1000 });
         return result;
       }
     }
@@ -202,13 +241,24 @@ async function lookupGeoIp(ip: string): Promise<{ countryCode: string; countryNa
     countryCode: 'IQ',
     countryName: 'العراق',
     city: '',
+    isProxy: false,
+    isHosting: false,
   };
+}
+
+export interface GeoCheckOptions {
+  iraqOnlyEnabled?: boolean;
+  blockVpn?: boolean;
 }
 
 export async function checkRequestGeo(
   req: IncomingMessage,
-  hasValidExpatPass: boolean
+  hasValidExpatPass: boolean,
+  options: GeoCheckOptions = {}
 ): Promise<GeoInfo> {
+  const iraqOnlyEnabled = options.iraqOnlyEnabled !== false;
+  const blockVpn = Boolean(options.blockVpn);
+
   const ip = extractClientIp(req);
   const ipMasked = maskIp(ip);
 
@@ -219,6 +269,8 @@ export async function checkRequestGeo(
       countryName: 'العراق',
       city: 'بغداد',
       ipMasked,
+      isProxy: false,
+      isHosting: false,
       reason: 'LOCAL_DEV',
     };
   }
@@ -230,6 +282,8 @@ export async function checkRequestGeo(
       countryName: 'تصريح مغترب',
       city: '',
       ipMasked,
+      isProxy: false,
+      isHosting: false,
       reason: 'EXPAT_PASS',
     };
   }
@@ -237,12 +291,40 @@ export async function checkRequestGeo(
   const lookup = await lookupGeoIp(ip);
   const isIraq = lookup.countryCode === 'IQ';
 
+  if (blockVpn && (lookup.isProxy || lookup.isHosting)) {
+    return {
+      allowed: false,
+      countryCode: lookup.countryCode,
+      countryName: lookup.countryName,
+      city: lookup.city,
+      ipMasked,
+      isProxy: lookup.isProxy,
+      isHosting: lookup.isHosting,
+      reason: 'VPN_BLOCKED',
+    };
+  }
+
+  if (!iraqOnlyEnabled) {
+    return {
+      allowed: true,
+      countryCode: lookup.countryCode,
+      countryName: lookup.countryName,
+      city: lookup.city,
+      ipMasked,
+      isProxy: lookup.isProxy,
+      isHosting: lookup.isHosting,
+      reason: isIraq ? 'IRAQ_IP' : 'EXPAT_PASS',
+    };
+  }
+
   return {
     allowed: isIraq,
     countryCode: lookup.countryCode,
     countryName: lookup.countryName,
     city: lookup.city,
     ipMasked,
+    isProxy: lookup.isProxy,
+    isHosting: lookup.isHosting,
     reason: isIraq ? 'IRAQ_IP' : 'NON_IRAQ_IP',
   };
 }

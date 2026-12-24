@@ -1,5 +1,103 @@
 export type ThemeMode = 'light' | 'dark';
 export type Gender = 'boy' | 'girl';
+export type ChatRole = 'venter' | 'listener' | 'chat';
+
+export type StaffRole = 'owner' | 'admin';
+export type BadgeKey =
+  | 'owner'
+  | 'admin'
+  | 'vip'
+  | 'listener_pro'
+  | 'founder'
+  | 'peacemaker'
+  | 'spark';
+export type BadgeColor = 'gold' | 'indigo' | 'emerald' | 'rose' | 'violet' | 'teal';
+
+export interface UserBadge {
+  key: BadgeKey;
+  label: string;
+  color: BadgeColor;
+  glow?: boolean;
+}
+
+export interface HarmonyBreakdown {
+  intellectual: number;
+  warmth: number;
+  balance: number;
+  listening: number;
+}
+
+export interface LiveHarmonyMetrics {
+  score: number;
+  label: string;
+  messageCount: number;
+  breakdown: HarmonyBreakdown;
+}
+
+export interface HarmonyResult {
+  score: number;
+  title: string;
+  summary: string;
+  sharedVibes: string[];
+  nextPrompt: string;
+  tip: string;
+  breakdown?: HarmonyBreakdown;
+  generatedAt: number;
+}
+
+export interface SiteAnnouncement {
+  text: string;
+  updatedAt: number;
+  authorShortCode?: string | null;
+}
+
+export interface BlockedUserItem {
+  userId: string;
+  shortCode: string;
+  gender: Gender | null;
+}
+
+export interface SparkResult {
+  question: string;
+  category: string;
+  why: string;
+}
+
+export interface ReflectionResult {
+  reflection: string;
+  gentleOpening: string;
+}
+
+export interface AdminPermissions {
+  reports: boolean;
+  users: boolean;
+  bans: boolean;
+  badges: boolean;
+  invites: boolean;
+  security: boolean;
+  editProfiles: boolean;
+  maintenance: boolean;
+  announcements: boolean;
+  vents: boolean;
+  ipBlocks: boolean;
+  ads: boolean;
+}
+
+export interface DelegatedAdminItem {
+  userId: string;
+  shortCode: string;
+  label: string;
+  permissions: AdminPermissions;
+  createdAt: number;
+}
+
+export interface AdminSessionMeta {
+  staffRole: StaffRole;
+  userId: string | null;
+  shortCode: string | null;
+  label: string;
+  permissions: AdminPermissions;
+}
 
 export interface GeoAccess {
   allowed: boolean;
@@ -7,8 +105,20 @@ export interface GeoAccess {
   countryName: string;
   city: string;
   ipMasked: string;
+  isProxy?: boolean;
+  isHosting?: boolean;
   reason: string;
   onlineCount: number;
+  activeRooms?: number;
+  maintenanceMode?: boolean;
+  maintenanceMessage?: string;
+  maintenanceEta?: string;
+  ventWallEnabled?: boolean;
+  minChatSecondsBeforeSkip?: number;
+  secretNameBanMinutes?: number;
+  announcement?: SiteAnnouncement | null;
+  dailyQuestion?: string;
+  ads?: PublicAdsPayload;
 }
 
 export interface FriendItem {
@@ -18,12 +128,28 @@ export interface FriendItem {
   nickname: string | null;
   online: boolean;
   addedAt?: number;
+  badge?: UserBadge | null;
+  staffRole?: StaffRole | null;
+  bio?: string;
+  displayName?: string;
+  secretMode?: boolean;
+  pinned?: boolean;
+  muted?: boolean;
+  trustScore?: number;
+  gratitudeCount?: number;
+  lastMessage?: string;
+  lastMessageAt?: number | null;
 }
 
 export interface PendingFriendRequest {
   fromUserId: string;
   shortCode?: string;
   gender: Gender | null;
+  badge?: UserBadge | null;
+  staffRole?: StaffRole | null;
+  bio?: string;
+  displayName?: string;
+  secretMode?: boolean;
 }
 
 export interface DmMessage {
@@ -33,6 +159,12 @@ export interface DmMessage {
   timestamp: number;
 }
 
+export interface ReplyPreview {
+  id: string;
+  text: string;
+  sender: 'self' | 'stranger';
+}
+
 export interface ChatMessageItem {
   id: string;
   type: 'message' | 'system' | 'icebreaker';
@@ -40,6 +172,10 @@ export interface ChatMessageItem {
   text: string;
   timestamp: number;
   isMatchReason?: boolean;
+  replyTo?: ReplyPreview;
+  reactions?: string[];
+  senderBadge?: UserBadge | null;
+  senderStaffRole?: StaffRole | null;
 }
 
 export type RpsChoice = 'rock' | 'paper' | 'scissors';
@@ -98,14 +234,127 @@ export interface AdminUserRecord {
   userId: string;
   shortCode: string;
   gender: Gender | null;
+  role: ChatRole;
+  staffRole: StaffRole | null;
+  badge: UserBadge | null;
+  bio: string;
+  displayName: string;
+  secretMode: boolean;
+  gratitudeCount: number;
   reputation: number;
   reportsCount: number;
   profanityStrikes: number;
   banned: boolean;
   banReason: string | null;
   bannedAt: number | null;
+  tempBanUntil: number | null;
+  tempBanReason: string | null;
   friendsCount: number;
   createdAt: number;
   lastSeen: number;
   online: boolean;
 }
+
+export interface SecurityConfig {
+  iraqOnlyEnabled: boolean;
+  blockVpn: boolean;
+  blockLinks: boolean;
+  blockPhones: boolean;
+  strictProfanity: boolean;
+  antiBlackmail: boolean;
+  antiFlood: boolean;
+  maxStrikesBeforeBan: number;
+  minChatSecondsBeforeSkip: number;
+  fastSkipLimit: number;
+  fastSkipCooldownSec: number;
+  secretNameBanMinutes: number;
+  ventWallEnabled: boolean;
+  maintenanceMode: boolean;
+  maintenanceMessage?: string;
+  maintenanceEta?: string;
+}
+
+export interface SecurityEvent {
+  id: string;
+  type: string;
+  severity: 'info' | 'warn' | 'high';
+  summary: string;
+  actorShortCode?: string;
+  ipMasked?: string;
+  timestamp: number;
+}
+
+export interface BlockedIpEntry {
+  ipHash: string;
+  ipMasked: string;
+  reason: string;
+  blockedAt: number;
+}
+
+export interface SecurityOverview {
+  config: SecurityConfig;
+  events: SecurityEvent[];
+  blockedIps: BlockedIpEntry[];
+  customBannedWords: string[];
+  stats: {
+    onlineCount: number;
+    activeRooms: number;
+    totalUsers: number;
+    bannedUsers: number;
+    pendingReports: number;
+    threatsBlocked24h: number;
+    ventsCount: number;
+  };
+}
+
+export interface PublicVentPost {
+  id: string;
+  authorShortCode: string;
+  authorBadge?: UserBadge | null;
+  authorStaffRole?: StaffRole | null;
+  mood: string;
+  text: string;
+  hearts: number;
+  heartedByMe: boolean;
+  createdAt: number;
+}
+
+export type AdTheme = 'gold' | 'indigo' | 'teal' | 'rose' | 'slate' | 'violet';
+export type AdPlacement = 'home' | 'chatEnded' | 'chatTop' | 'footer';
+export type AdBannerStyle = 'dashed' | 'solid' | 'gradient';
+
+export interface AdItem {
+  id: string;
+  enabled: boolean;
+  badgeText: string;
+  title: string;
+  description: string;
+  ctaText: string;
+  ctaUrl: string;
+  openInNewTab: boolean;
+  imageUrl: string;
+  theme: AdTheme;
+  style: AdBannerStyle;
+  placements: AdPlacement[];
+  dismissible: boolean;
+  priority: number;
+  startsAt: number | null;
+  endsAt: number | null;
+  clicks: number;
+  impressions: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AdsConfig {
+  masterEnabled: boolean;
+  rotateSeconds: number;
+  ads: AdItem[];
+}
+
+export interface PublicAdsPayload {
+  masterEnabled: boolean;
+  rotateSeconds: number;
+  ads: Omit<AdItem, 'clicks' | 'impressions'>[];
+}
+

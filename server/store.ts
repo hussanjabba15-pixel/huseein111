@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import type { ChatRole } from './icebreakers.js';
 
 export type Gender = 'boy' | 'girl';
 
@@ -24,19 +25,135 @@ export interface PendingFriendRequest {
   createdAt: number;
 }
 
+export type StaffRole = 'owner' | 'admin';
+export type BadgeKey =
+  | 'owner'
+  | 'admin'
+  | 'vip'
+  | 'listener_pro'
+  | 'founder'
+  | 'peacemaker'
+  | 'spark';
+export type BadgeColor = 'gold' | 'indigo' | 'emerald' | 'rose' | 'violet' | 'teal';
+
+export interface UserBadge {
+  key: BadgeKey;
+  label: string;
+  color: BadgeColor;
+  glow?: boolean;
+}
+
+export interface AdminPermissions {
+  reports: boolean;
+  users: boolean;
+  bans: boolean;
+  badges: boolean;
+  invites: boolean;
+  security: boolean;
+  editProfiles: boolean;
+  maintenance: boolean;
+  announcements: boolean;
+  vents: boolean;
+  ipBlocks: boolean;
+  ads: boolean;
+}
+
+export const OWNER_PERMISSIONS: AdminPermissions = {
+  reports: true,
+  users: true,
+  bans: true,
+  badges: true,
+  invites: true,
+  security: true,
+  editProfiles: true,
+  maintenance: true,
+  announcements: true,
+  vents: true,
+  ipBlocks: true,
+  ads: true,
+};
+
+export const DEFAULT_ADMIN_PERMISSIONS: AdminPermissions = {
+  reports: true,
+  users: true,
+  bans: true,
+  badges: true,
+  invites: false,
+  security: false,
+  editProfiles: false,
+  maintenance: false,
+  announcements: false,
+  vents: false,
+  ipBlocks: false,
+  ads: false,
+};
+
+export function normalizeAdminPermissions(raw?: Partial<AdminPermissions> | null): AdminPermissions {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_ADMIN_PERMISSIONS };
+  return {
+    reports: Boolean(raw.reports),
+    users: Boolean(raw.users),
+    bans: Boolean(raw.bans),
+    badges: Boolean(raw.badges),
+    invites: Boolean(raw.invites),
+    security: Boolean(raw.security),
+    editProfiles: Boolean(raw.editProfiles),
+    maintenance: Boolean(raw.maintenance),
+    announcements: Boolean(raw.announcements),
+    vents: Boolean(raw.vents),
+    ipBlocks: Boolean(raw.ipBlocks),
+    ads: Boolean(raw.ads),
+  };
+}
+
+export interface DelegatedAdminAccount {
+  userId: string;
+  shortCode: string;
+  label: string;
+  passwordHash: string;
+  tokenVersion?: number;
+  permissions?: AdminPermissions;
+  createdAt: number;
+}
+
+export interface AdminTokenPayload {
+  role: 'admin';
+  staffRole: StaffRole;
+  userId: string | null;
+  shortCode: string | null;
+  label: string;
+  permissions: AdminPermissions;
+  tv?: number;
+  exp: number;
+}
+
 export interface StoredUser {
   userId: string;
   shortCode: string;
   gender: Gender | null;
+  role?: ChatRole;
+  staffRole?: StaffRole | null;
+  badge?: UserBadge | null;
+  bio?: string;
+  displayName?: string;
+  secretMode?: boolean;
+  gratitudeCount?: number;
+  gratitudeTags?: Record<string, number>;
   reputation: number;
   reportsCount: number;
   profanityStrikes: number;
   banned: boolean;
   banReason: string | null;
   bannedAt: number | null;
+  tempBanUntil?: number | null;
+  tempBanReason?: string | null;
   friendIds: string[];
   friendAddedAt: Record<string, number>;
+  pinnedFriendIds?: string[];
+  blockedUserIds?: string[];
   pendingRequests: PendingFriendRequest[];
+  referredBy?: string | null;
+  invitesCount?: number;
   createdAt: number;
   lastSeen: number;
 }
@@ -61,12 +178,21 @@ export interface AdminUserRecord {
   userId: string;
   shortCode: string;
   gender: Gender | null;
+  role: ChatRole;
+  staffRole: StaffRole | null;
+  badge: UserBadge | null;
+  bio: string;
+  displayName: string;
+  secretMode: boolean;
+  gratitudeCount: number;
   reputation: number;
   reportsCount: number;
   profanityStrikes: number;
   banned: boolean;
   banReason: string | null;
   bannedAt: number | null;
+  tempBanUntil: number | null;
+  tempBanReason: string | null;
   friendsCount: number;
   createdAt: number;
   lastSeen: number;
@@ -98,9 +224,308 @@ export interface ReportRecord {
   adminNote: string | null;
 }
 
+export interface SecurityConfig {
+  iraqOnlyEnabled: boolean;
+  blockVpn: boolean;
+  blockLinks: boolean;
+  blockPhones: boolean;
+  strictProfanity: boolean;
+  antiBlackmail: boolean;
+  antiFlood: boolean;
+  maxStrikesBeforeBan: number;
+  minChatSecondsBeforeSkip: number;
+  fastSkipLimit: number;
+  fastSkipCooldownSec: number;
+  secretNameBanMinutes: number;
+  ventWallEnabled: boolean;
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  maintenanceEta: string;
+}
+
+export type SecurityEventType =
+  | 'ADMIN_LOGIN_FAILED'
+  | 'ADMIN_LOCKOUT'
+  | 'MODERATION_BLOCK'
+  | 'SECRET_NAME_VIOLATION'
+  | 'TEMP_BAN'
+  | 'FLOOD_BLOCK'
+  | 'FAST_SKIP_BLOCK'
+  | 'AUTO_BAN'
+  | 'IP_BLOCKED'
+  | 'VPN_BLOCKED'
+  | 'INVITE_REDEEMED'
+  | 'REPORT_CREATED'
+  | 'REPORT_REVIEWED'
+  | 'CONFIG_UPDATED'
+  | 'BADGE_UPDATED'
+  | 'STAFF_UPDATED'
+  | 'ANNOUNCEMENT_UPDATED'
+  | 'ADS_UPDATED'
+  | 'VENT_DELETED';
+
+export interface SecurityEvent {
+  id: string;
+  type: SecurityEventType;
+  severity: 'info' | 'warn' | 'high';
+  summary: string;
+  actorShortCode?: string;
+  ipMasked?: string;
+  timestamp: number;
+}
+
+export interface BlockedIpEntry {
+  ipHash: string;
+  ipMasked: string;
+  reason: string;
+  blockedAt: number;
+}
+
+export interface VentPost {
+  id: string;
+  authorUserId: string;
+  authorShortCode: string;
+  mood: string;
+  text: string;
+  hearts: number;
+  heartedBy: string[];
+  createdAt: number;
+}
+
+export interface PublicVentPost {
+  id: string;
+  authorShortCode: string;
+  authorBadge?: UserBadge | null;
+  authorStaffRole?: StaffRole | null;
+  mood: string;
+  text: string;
+  hearts: number;
+  heartedByMe: boolean;
+  createdAt: number;
+}
+
+export interface SiteAnnouncement {
+  text: string;
+  updatedAt: number;
+  authorShortCode?: string | null;
+}
+
+export type AdTheme = 'gold' | 'indigo' | 'teal' | 'rose' | 'slate' | 'violet';
+export type AdPlacement = 'home' | 'chatEnded' | 'chatTop' | 'footer';
+export type AdBannerStyle = 'dashed' | 'solid' | 'gradient';
+
+export interface AdItem {
+  id: string;
+  enabled: boolean;
+  badgeText: string;
+  title: string;
+  description: string;
+  ctaText: string;
+  ctaUrl: string;
+  openInNewTab: boolean;
+  imageUrl: string;
+  theme: AdTheme;
+  style: AdBannerStyle;
+  placements: AdPlacement[];
+  dismissible: boolean;
+  priority: number;
+  startsAt: number | null;
+  endsAt: number | null;
+  clicks: number;
+  impressions: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AdsConfig {
+  masterEnabled: boolean;
+  rotateSeconds: number;
+  ads: AdItem[];
+}
+
+export interface PublicAdsPayload {
+  masterEnabled: boolean;
+  rotateSeconds: number;
+  ads: Omit<AdItem, 'clicks' | 'impressions'>[];
+}
+
+const VALID_AD_THEMES: AdTheme[] = ['gold', 'indigo', 'teal', 'rose', 'slate', 'violet'];
+const VALID_AD_STYLES: AdBannerStyle[] = ['dashed', 'solid', 'gradient'];
+const VALID_AD_PLACEMENTS: AdPlacement[] = ['home', 'chatEnded', 'chatTop', 'footer'];
+
+function createDefaultAdsConfig(): AdsConfig {
+  const now = Date.now();
+  return {
+    masterEnabled: true,
+    rotateSeconds: 8,
+    ads: [
+      {
+        id: 'ad-default-sponsor',
+        enabled: true,
+        badgeText: 'إعلان • Ad',
+        title: 'مساحة إعلانية متاحة لمتجرك أو مشروعك',
+        description:
+          'اوصل بعلامتك التجارية إلى مجتمع فضفض النشط يومياً بواجهة أنيقة ومباشرة.',
+        ctaText: 'تواصل للإعلان',
+        ctaUrl: '',
+        openInNewTab: true,
+        imageUrl: '',
+        theme: 'gold',
+        style: 'dashed',
+        placements: ['home', 'chatEnded'],
+        dismissible: false,
+        priority: 10,
+        startsAt: null,
+        endsAt: null,
+        clicks: 0,
+        impressions: 0,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+  };
+}
+
+export function sanitizeAdUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim().slice(0, 500);
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+function normalizeAdItem(raw: Partial<AdItem>, fallback?: AdItem): AdItem {
+  const now = Date.now();
+  const base: AdItem = fallback || {
+    id: `ad-${now}-${crypto.randomBytes(3).toString('hex')}`,
+    enabled: true,
+    badgeText: 'إعلان • Ad',
+    title: '',
+    description: '',
+    ctaText: '',
+    ctaUrl: '',
+    openInNewTab: true,
+    imageUrl: '',
+    theme: 'gold',
+    style: 'dashed',
+    placements: ['home', 'chatEnded'],
+    dismissible: false,
+    priority: 10,
+    startsAt: null,
+    endsAt: null,
+    clicks: 0,
+    impressions: 0,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const cleanPlacements = Array.isArray(raw.placements)
+    ? Array.from(
+        new Set(
+          raw.placements.filter((p): p is AdPlacement =>
+            VALID_AD_PLACEMENTS.includes(p as AdPlacement)
+          )
+        )
+      )
+    : base.placements;
+  const startsAt =
+    raw.startsAt === null
+      ? null
+      : typeof raw.startsAt === 'number' && Number.isFinite(raw.startsAt) && raw.startsAt > 0
+      ? Math.floor(raw.startsAt)
+      : base.startsAt;
+  const endsAt =
+    raw.endsAt === null
+      ? null
+      : typeof raw.endsAt === 'number' && Number.isFinite(raw.endsAt) && raw.endsAt > 0
+      ? Math.floor(raw.endsAt)
+      : base.endsAt;
+
+  return {
+    id: base.id,
+    enabled: typeof raw.enabled === 'boolean' ? raw.enabled : base.enabled,
+    badgeText:
+      typeof raw.badgeText === 'string'
+        ? raw.badgeText.replace(/[\r\n]+/g, ' ').trim().slice(0, 32)
+        : base.badgeText,
+    title:
+      typeof raw.title === 'string'
+        ? raw.title.replace(/[\r\n]+/g, ' ').trim().slice(0, 120)
+        : base.title,
+    description:
+      typeof raw.description === 'string'
+        ? raw.description.replace(/[\r\n]+/g, ' ').trim().slice(0, 260)
+        : base.description,
+    ctaText:
+      typeof raw.ctaText === 'string'
+        ? raw.ctaText.replace(/[\r\n]+/g, ' ').trim().slice(0, 50)
+        : base.ctaText,
+    ctaUrl: raw.ctaUrl !== undefined ? sanitizeAdUrl(raw.ctaUrl) : base.ctaUrl,
+    openInNewTab: typeof raw.openInNewTab === 'boolean' ? raw.openInNewTab : base.openInNewTab,
+    imageUrl: raw.imageUrl !== undefined ? sanitizeAdUrl(raw.imageUrl) : base.imageUrl,
+    theme: VALID_AD_THEMES.includes(raw.theme as AdTheme) ? (raw.theme as AdTheme) : base.theme,
+    style: VALID_AD_STYLES.includes(raw.style as AdBannerStyle)
+      ? (raw.style as AdBannerStyle)
+      : base.style,
+    placements: cleanPlacements.length > 0 ? cleanPlacements : ['home'],
+    dismissible: typeof raw.dismissible === 'boolean' ? raw.dismissible : base.dismissible,
+    priority:
+      typeof raw.priority === 'number' && Number.isFinite(raw.priority)
+        ? Math.max(0, Math.min(999, Math.round(raw.priority)))
+        : base.priority,
+    startsAt,
+    endsAt,
+    clicks: typeof raw.clicks === 'number' && raw.clicks >= 0 ? Math.floor(raw.clicks) : base.clicks,
+    impressions:
+      typeof raw.impressions === 'number' && raw.impressions >= 0
+        ? Math.floor(raw.impressions)
+        : base.impressions,
+    createdAt: base.createdAt,
+    updatedAt: now,
+  };
+}
+
+function normalizeAdsConfig(raw: unknown): AdsConfig {
+  if (!raw || typeof raw !== 'object') return createDefaultAdsConfig();
+  const obj = raw as Partial<AdsConfig>;
+  const adsList = Array.isArray(obj.ads)
+    ? obj.ads
+        .filter((a): a is AdItem => Boolean(a && typeof a === 'object' && typeof a.id === 'string'))
+        .slice(0, 30)
+        .map((a) => normalizeAdItem(a, {
+          ...a,
+          clicks: typeof a.clicks === 'number' ? a.clicks : 0,
+          impressions: typeof a.impressions === 'number' ? a.impressions : 0,
+          createdAt: typeof a.createdAt === 'number' ? a.createdAt : Date.now(),
+          updatedAt: typeof a.updatedAt === 'number' ? a.updatedAt : Date.now(),
+        }))
+    : [];
+  const rotateRaw =
+    typeof obj.rotateSeconds === 'number' && Number.isFinite(obj.rotateSeconds)
+      ? Math.max(0, Math.min(120, Math.round(obj.rotateSeconds)))
+      : 8;
+  return {
+    masterEnabled: typeof obj.masterEnabled === 'boolean' ? obj.masterEnabled : true,
+    rotateSeconds: rotateRaw,
+    ads: adsList,
+  };
+}
+
 interface StoreData {
   secret: string;
   adminPasswordHash: string | null;
+  ownerTokenVersion: number;
+  ownerUserId: string | null;
+  ownerTagline: string;
+  announcement: SiteAnnouncement | null;
+  adsConfig: AdsConfig;
+  delegatedAdmins: DelegatedAdminAccount[];
   invites: {
     active: ActiveInvite[];
     used: UsedInvite[];
@@ -108,7 +533,31 @@ interface StoreData {
   users: Record<string, StoredUser>;
   dms: Record<string, DmMessage[]>;
   reports: ReportRecord[];
+  securityConfig: SecurityConfig;
+  securityEvents: SecurityEvent[];
+  blockedIpHashes: BlockedIpEntry[];
+  customBannedWords: string[];
+  vents: VentPost[];
 }
+
+const DEFAULT_SECURITY_CONFIG: SecurityConfig = {
+  iraqOnlyEnabled: true,
+  blockVpn: false,
+  blockLinks: true,
+  blockPhones: true,
+  strictProfanity: true,
+  antiBlackmail: true,
+  antiFlood: true,
+  maxStrikesBeforeBan: 5,
+  minChatSecondsBeforeSkip: 20,
+  fastSkipLimit: 3,
+  fastSkipCooldownSec: 45,
+  secretNameBanMinutes: 15,
+  ventWallEnabled: true,
+  maintenanceMode: false,
+  maintenanceMessage: 'نعمل حالياً على تحديث وتطوير منصة فضفض لتجربة أفضل وأسرع. نرجع لكم قريباً ❤️',
+  maintenanceEta: 'دقائق قليلة',
+};
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
@@ -130,6 +579,22 @@ function loadStore(): StoreData {
             : crypto.randomBytes(32).toString('hex'),
         adminPasswordHash:
           typeof parsed.adminPasswordHash === 'string' ? parsed.adminPasswordHash : null,
+        ownerTokenVersion:
+          typeof parsed.ownerTokenVersion === 'number' && parsed.ownerTokenVersion >= 1
+            ? Math.floor(parsed.ownerTokenVersion)
+            : 1,
+        ownerUserId: typeof parsed.ownerUserId === 'string' ? parsed.ownerUserId : null,
+        ownerTagline:
+          typeof parsed.ownerTagline === 'string' ? parsed.ownerTagline.slice(0, 80) : '',
+        announcement:
+          parsed.announcement && typeof parsed.announcement === 'object' && parsed.announcement.text
+            ? parsed.announcement
+            : null,
+        adsConfig:
+          parsed.adsConfig !== undefined
+            ? normalizeAdsConfig(parsed.adsConfig)
+            : createDefaultAdsConfig(),
+        delegatedAdmins: Array.isArray(parsed.delegatedAdmins) ? parsed.delegatedAdmins : [],
         invites: {
           active: Array.isArray(parsed.invites?.active) ? parsed.invites.active : [],
           used: Array.isArray(parsed.invites?.used) ? parsed.invites.used : [],
@@ -137,6 +602,16 @@ function loadStore(): StoreData {
         users: parsed.users && typeof parsed.users === 'object' ? parsed.users : {},
         dms: parsed.dms && typeof parsed.dms === 'object' ? parsed.dms : {},
         reports: Array.isArray(parsed.reports) ? parsed.reports : [],
+        securityConfig: {
+          ...DEFAULT_SECURITY_CONFIG,
+          ...(parsed.securityConfig && typeof parsed.securityConfig === 'object'
+            ? parsed.securityConfig
+            : {}),
+        },
+        securityEvents: Array.isArray(parsed.securityEvents) ? parsed.securityEvents : [],
+        blockedIpHashes: Array.isArray(parsed.blockedIpHashes) ? parsed.blockedIpHashes : [],
+        customBannedWords: Array.isArray(parsed.customBannedWords) ? parsed.customBannedWords : [],
+        vents: Array.isArray(parsed.vents) ? parsed.vents : [],
       };
     }
   } catch (err) {
@@ -146,10 +621,21 @@ function loadStore(): StoreData {
   const fresh: StoreData = {
     secret: crypto.randomBytes(32).toString('hex'),
     adminPasswordHash: null,
+    ownerTokenVersion: 1,
+    ownerUserId: null,
+    ownerTagline: '',
+    announcement: null,
+    adsConfig: createDefaultAdsConfig(),
+    delegatedAdmins: [],
     invites: { active: [], used: [] },
     users: {},
     dms: {},
     reports: [],
+    securityConfig: { ...DEFAULT_SECURITY_CONFIG },
+    securityEvents: [],
+    blockedIpHashes: [],
+    customBannedWords: [],
+    vents: [],
   };
   persistStore(fresh);
   return fresh;
@@ -158,22 +644,33 @@ function loadStore(): StoreData {
 function persistStore(target: StoreData = state): void {
   try {
     if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+    } else {
+      try {
+        fs.chmodSync(DATA_DIR, 0o700);
+      } catch {
+        // ignore if unsupported on platform
+      }
     }
     const tmpPath = `${STORE_PATH}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(target, null, 2), 'utf8');
+    fs.writeFileSync(tmpPath, JSON.stringify(target, null, 2), { encoding: 'utf8', mode: 0o600 });
     fs.renameSync(tmpPath, STORE_PATH);
+    try {
+      fs.chmodSync(STORE_PATH, 0o600);
+    } catch {
+      // ignore if unsupported on platform
+    }
   } catch (err) {
     console.error('Failed to persist store:', err);
   }
 }
 
-function getSecret(): string {
+export function getStoreSecret(): string {
   return process.env.TOKEN_SECRET?.trim() || state.secret;
 }
 
 function hmacSign(payload: string): string {
-  return crypto.createHmac('sha256', getSecret()).update(payload).digest('base64url');
+  return crypto.createHmac('sha256', getStoreSecret()).update(payload).digest('base64url');
 }
 
 function safeEqual(a: string, b: string): boolean {
@@ -211,6 +708,7 @@ export function getOrCreateUser(userId: string, gender?: Gender | null): StoredU
       userId: id,
       shortCode,
       gender: gender === 'boy' || gender === 'girl' ? gender : null,
+      role: 'chat',
       reputation: 100,
       reportsCount: 0,
       profanityStrikes: 0,
@@ -238,14 +736,674 @@ export function getOrCreateUser(userId: string, gender?: Gender | null): StoredU
       user.createdAt = user.lastSeen || Date.now();
       changed = true;
     }
+    if (!user.role) {
+      user.role = 'chat';
+      changed = true;
+    }
   }
 
   if (changed) persistStore();
   return user;
 }
 
+export function setUserRole(userId: string, role: ChatRole): void {
+  const user = state.users[userId.trim()];
+  if (!user) return;
+  if (user.role !== role) {
+    user.role = role;
+    persistStore();
+  }
+}
+
 export function getUser(userId: string): StoredUser | undefined {
   return state.users[userId.trim()];
+}
+
+export function findUserByShortCode(rawCode: string): StoredUser | undefined {
+  const clean = rawCode.replace(/^#/, '').trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{2,10}$/.test(clean)) return undefined;
+  return Object.values(state.users).find((u) => (u.shortCode || '').toUpperCase() === clean);
+}
+
+export function setUserShortCode(
+  userId: string,
+  rawCode: string
+): { ok: boolean; shortCode?: string; message?: string } {
+  const clean = rawCode.replace(/^#/, '').trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{2,10}$/.test(clean)) {
+    return {
+      ok: false,
+      message: 'الكود يجب أن يكون من 2 إلى 10 أحرف إنجليزية أو أرقام (أو - و _).',
+    };
+  }
+  const user = getOrCreateUser(userId);
+  const taken = Object.values(state.users).find(
+    (u) => u.userId !== user.userId && (u.shortCode || '').toUpperCase() === clean
+  );
+  if (taken) {
+    return { ok: false, message: 'هذا الكود مستخدم بالفعل من شخص آخر.' };
+  }
+  const oldCode = user.shortCode;
+  user.shortCode = clean;
+
+  if (Array.isArray(state.delegatedAdmins)) {
+    for (const adm of state.delegatedAdmins) {
+      if (adm.userId === user.userId) {
+        adm.shortCode = clean;
+      }
+    }
+  }
+  if (state.announcement && state.announcement.authorShortCode === oldCode) {
+    state.announcement.authorShortCode = clean;
+  }
+
+  logSecurityEvent({
+    type: 'CONFIG_UPDATED',
+    severity: 'info',
+    summary: `تم تغيير كود المستخدم من #${oldCode} إلى #${clean}`,
+    actorShortCode: clean,
+  });
+  persistStore();
+  return { ok: true, shortCode: clean };
+}
+
+export function setUserBio(userId: string, rawBio: string): string {
+  const user = getOrCreateUser(userId);
+  const bio = rawBio.replace(/[\r\n]+/g, ' ').trim().slice(0, 90);
+  user.bio = bio;
+  persistStore();
+  return bio;
+}
+
+export function setUserProfileSettings(
+  userId: string,
+  patch: { displayName?: string; secretMode?: boolean }
+): { displayName: string; secretMode: boolean } {
+  const user = getOrCreateUser(userId);
+  if (typeof patch.displayName === 'string') {
+    user.displayName = patch.displayName.replace(/[\r\n]+/g, ' ').trim().slice(0, 22);
+  }
+  if (typeof patch.secretMode === 'boolean') {
+    user.secretMode = patch.secretMode;
+  }
+  persistStore();
+  return {
+    displayName: user.displayName || '',
+    secretMode: Boolean(user.secretMode),
+  };
+}
+
+export function getActiveTempBan(
+  userId: string
+): { active: boolean; until: number | null; remainingSec: number; reason: string | null } {
+  const user = state.users[userId.trim()];
+  if (!user || !user.tempBanUntil) {
+    return { active: false, until: null, remainingSec: 0, reason: null };
+  }
+  const now = Date.now();
+  if (user.tempBanUntil <= now) {
+    user.tempBanUntil = null;
+    user.tempBanReason = null;
+    persistStore();
+    return { active: false, until: null, remainingSec: 0, reason: null };
+  }
+  return {
+    active: true,
+    until: user.tempBanUntil,
+    remainingSec: Math.max(1, Math.ceil((user.tempBanUntil - now) / 1000)),
+    reason: user.tempBanReason || 'حظر مؤقت بسبب مخالفة الخصوصية',
+  };
+}
+
+export function setUserTempBan(
+  userId: string,
+  minutes: number,
+  reason: string,
+  eventType: SecurityEventType = 'TEMP_BAN'
+): { until: number; remainingSec: number; reason: string } | null {
+  const user = state.users[userId.trim()];
+  if (!user) return null;
+  if (minutes <= 0) {
+    user.tempBanUntil = null;
+    user.tempBanReason = null;
+    persistStore();
+    return { until: 0, remainingSec: 0, reason: '' };
+  }
+  const clampedMin = Math.min(525600, Math.max(1, Math.round(minutes)));
+  const until = Date.now() + clampedMin * 60_000;
+  user.tempBanUntil = until;
+  user.tempBanReason = reason.trim().slice(0, 200) || 'حظر مؤقت من المنصة';
+  user.reputation = Math.max(0, user.reputation - 10);
+  logSecurityEvent({
+    type: eventType,
+    severity: 'high',
+    summary: `حظر مؤقت (${clampedMin} د) للمستخدم #${user.shortCode}: ${user.tempBanReason}`,
+    actorShortCode: user.shortCode,
+  });
+  persistStore();
+  return {
+    until,
+    remainingSec: clampedMin * 60,
+    reason: user.tempBanReason,
+  };
+}
+
+export function getAnnouncement(): SiteAnnouncement | null {
+  return state.announcement;
+}
+
+export function setAnnouncement(text: string, authorShortCode?: string | null): SiteAnnouncement | null {
+  const clean = text.replace(/[\r\n]+/g, ' ').trim().slice(0, 160);
+  if (!clean) {
+    state.announcement = null;
+  } else {
+    state.announcement = {
+      text: clean,
+      updatedAt: Date.now(),
+      authorShortCode: authorShortCode || null,
+    };
+  }
+  logSecurityEvent({
+    type: 'ANNOUNCEMENT_UPDATED',
+    severity: 'info',
+    summary: clean ? `تحديث الإعلان العالمي: ${clean.slice(0, 50)}` : 'إزالة الإعلان العالمي',
+    actorShortCode: authorShortCode || undefined,
+  });
+  persistStore();
+  return state.announcement;
+}
+
+export function getOwnerTagline(): string {
+  return state.ownerTagline || '';
+}
+
+export function setOwnerTagline(raw: string): string {
+  state.ownerTagline = raw.replace(/[\r\n]+/g, ' ').trim().slice(0, 80);
+  persistStore();
+  return state.ownerTagline;
+}
+
+export function recordReferral(referrerCode: string, newUserId: string): boolean {
+  const newUser = getOrCreateUser(newUserId);
+  if (newUser.referredBy) return false;
+  const target = findUserByShortCode(referrerCode);
+  if (!target || target.userId === newUser.userId) return false;
+  newUser.referredBy = target.shortCode;
+  target.invitesCount = (target.invitesCount || 0) + 1;
+  persistStore();
+  return true;
+}
+
+export function recordGratitudeStamp(
+  targetUserId: string,
+  tag: 'heard' | 'kind' | 'funny' | 'wise'
+): { gratitudeCount: number; trustScore: number } | null {
+  const target = state.users[targetUserId.trim()];
+  if (!target) return null;
+  target.gratitudeCount = (target.gratitudeCount || 0) + 1;
+  if (!target.gratitudeTags) target.gratitudeTags = {};
+  target.gratitudeTags[tag] = (target.gratitudeTags[tag] || 0) + 1;
+  // Gentle trust recovery capped at 100
+  target.reputation = Math.min(100, target.reputation + 2);
+  persistStore();
+  return { gratitudeCount: target.gratitudeCount, trustScore: target.reputation };
+}
+
+export const DEFAULT_BADGE_PRESETS: Record<BadgeKey, { label: string; color: BadgeColor; glow: boolean }> = {
+  owner: { label: 'راعي فضفض', color: 'gold', glow: true },
+  admin: { label: 'مشرف فضفض', color: 'indigo', glow: true },
+  vip: { label: 'عضو مميز', color: 'emerald', glow: true },
+  listener_pro: { label: 'مستمع ذهبي', color: 'teal', glow: false },
+  founder: { label: 'مبادر أوائل', color: 'violet', glow: true },
+  peacemaker: { label: 'صانع سلام', color: 'emerald', glow: false },
+  spark: { label: 'روح الحوار', color: 'rose', glow: false },
+};
+
+const ALLOWED_BADGE_KEYS = new Set<string>(Object.keys(DEFAULT_BADGE_PRESETS));
+const ALLOWED_BADGE_COLORS = new Set<string>(['gold', 'indigo', 'emerald', 'rose', 'violet', 'teal']);
+
+export function normalizeUserBadge(raw: unknown, allowOwnerBadge: boolean): UserBadge | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const rawKey = typeof obj.key === 'string' ? obj.key.trim() : '';
+  if (!ALLOWED_BADGE_KEYS.has(rawKey)) return null;
+  const key = rawKey as BadgeKey;
+  if (key === 'owner' && !allowOwnerBadge) return null;
+  const preset = DEFAULT_BADGE_PRESETS[key];
+  const label =
+    typeof obj.label === 'string' && obj.label.trim().length >= 2
+      ? obj.label.trim().slice(0, 24)
+      : preset.label;
+  const color =
+    typeof obj.color === 'string' && ALLOWED_BADGE_COLORS.has(obj.color)
+      ? (obj.color as BadgeColor)
+      : preset.color;
+  const glow = typeof obj.glow === 'boolean' ? obj.glow : preset.glow;
+  return { key, label, color, glow };
+}
+
+export function setUserBadge(userId: string, badge: UserBadge | null): StoredUser | null {
+  const user = state.users[userId.trim()];
+  if (!user) return null;
+  user.badge = badge;
+  logSecurityEvent({
+    type: 'BADGE_UPDATED',
+    severity: 'info',
+    summary: badge
+      ? `تم منح ودجت "${badge.label}" للمستخدم #${user.shortCode}`
+      : `تمت إزالة الودجت من المستخدم #${user.shortCode}`,
+    actorShortCode: user.shortCode,
+  });
+  persistStore();
+  return user;
+}
+
+export function getOwnerUserId(): string | null {
+  return state.ownerUserId;
+}
+
+export function claimOwnerAccount(userId: string): {
+  ok: boolean;
+  owner?: StoredUser;
+  locked?: boolean;
+  message?: string;
+} {
+  const user = getOrCreateUser(userId);
+  if (state.ownerUserId && state.ownerUserId !== user.userId) {
+    const existing = state.users[state.ownerUserId];
+    return {
+      ok: false,
+      locked: true,
+      message: `تم ربط حساب راعي الموقع مسبقاً (${existing ? `#${existing.shortCode}` : state.ownerUserId}) ولا يمكن لغيره أخذه. المالك الحالي فقط يقدر ينقل الملكية.`,
+    };
+  }
+  state.ownerUserId = user.userId;
+  user.staffRole = 'owner';
+  state.delegatedAdmins = state.delegatedAdmins.filter((a) => a.userId !== user.userId);
+  if (!user.badge || user.badge.key === 'admin') {
+    user.badge = {
+      key: 'owner',
+      label: DEFAULT_BADGE_PRESETS.owner.label,
+      color: 'gold',
+      glow: true,
+    };
+  }
+  logSecurityEvent({
+    type: 'STAFF_UPDATED',
+    severity: 'info',
+    summary: `تم قفل وربط حساب راعي الموقع الأول #${user.shortCode}`,
+    actorShortCode: user.shortCode,
+  });
+  persistStore();
+  return { ok: true, owner: user };
+}
+
+export function resolveUserByIdOrCode(raw: string): StoredUser | undefined {
+  const clean = raw.trim();
+  if (!clean) return undefined;
+  if (state.users[clean]) return state.users[clean];
+  return findUserByShortCode(clean);
+}
+
+export function transferOwnerAccount(targetRaw: string): {
+  ok: boolean;
+  oldOwnerId?: string | null;
+  newOwner?: StoredUser;
+  message?: string;
+} {
+  const target = resolveUserByIdOrCode(targetRaw);
+  if (!target) {
+    return { ok: false, message: 'المستخدم المطلوب نقل الملكية له غير موجود.' };
+  }
+  const oldOwnerId = state.ownerUserId;
+  if (oldOwnerId && oldOwnerId !== target.userId) {
+    const prev = state.users[oldOwnerId];
+    if (prev) {
+      prev.staffRole = null;
+      if (prev.badge?.key === 'owner') prev.badge = null;
+    }
+  }
+  state.ownerUserId = target.userId;
+  target.staffRole = 'owner';
+  target.banned = false;
+  target.banReason = null;
+  target.tempBanUntil = null;
+  target.tempBanReason = null;
+  state.delegatedAdmins = state.delegatedAdmins.filter((a) => a.userId !== target.userId);
+  target.badge = {
+    key: 'owner',
+    label: DEFAULT_BADGE_PRESETS.owner.label,
+    color: 'gold',
+    glow: true,
+  };
+  logSecurityEvent({
+    type: 'STAFF_UPDATED',
+    severity: 'warn',
+    summary: `تم نقل ملكية الموقع إلى #${target.shortCode}`,
+    actorShortCode: target.shortCode,
+  });
+  persistStore();
+  return { ok: true, oldOwnerId, newOwner: target };
+}
+
+export function listDelegatedAdmins(): Array<{
+  userId: string;
+  shortCode: string;
+  label: string;
+  permissions: AdminPermissions;
+  createdAt: number;
+}> {
+  return state.delegatedAdmins.map((a) => ({
+    userId: a.userId,
+    shortCode: a.shortCode,
+    label: a.label,
+    permissions: normalizeAdminPermissions(a.permissions),
+    createdAt: a.createdAt,
+  }));
+}
+
+export function grantAdminToUser(params: {
+  userId: string;
+  password: string;
+  label?: string;
+  permissions?: Partial<AdminPermissions>;
+}): {
+  ok: boolean;
+  message?: string;
+  admin?: {
+    userId: string;
+    shortCode: string;
+    label: string;
+    permissions: AdminPermissions;
+    createdAt: number;
+  };
+} {
+  const user = resolveUserByIdOrCode(params.userId);
+  if (!user) return { ok: false, message: 'المستخدم غير موجود. تأكد من اختياره من القائمة أو كتابة كوده #XXXX.' };
+  if (user.userId === state.ownerUserId) {
+    return { ok: false, message: 'هذا الحساب هو راعي الموقع بالفعل.' };
+  }
+  const pass = params.password.trim();
+  if (pass.length < 6) {
+    return { ok: false, message: 'يجب أن تتكون كلمة مرور المشرف من 6 أحرف على الأقل.' };
+  }
+  const label = (params.label || '').trim().slice(0, 32) || `مشرف #${user.shortCode}`;
+  const permissions = normalizeAdminPermissions(params.permissions);
+  const entry: DelegatedAdminAccount = {
+    userId: user.userId,
+    shortCode: user.shortCode,
+    label,
+    passwordHash: hashPassword(pass),
+    permissions,
+    createdAt: Date.now(),
+  };
+  state.delegatedAdmins = state.delegatedAdmins.filter((a) => a.userId !== user.userId);
+  state.delegatedAdmins.unshift(entry);
+  user.staffRole = 'admin';
+  if (!user.badge || user.badge.key === 'admin') {
+    user.badge = {
+      key: 'admin',
+      label: label || DEFAULT_BADGE_PRESETS.admin.label,
+      color: 'indigo',
+      glow: true,
+    };
+  }
+  logSecurityEvent({
+    type: 'STAFF_UPDATED',
+    severity: 'info',
+    summary: `تم منح صلاحية مشرف للمستخدم #${user.shortCode}`,
+    actorShortCode: user.shortCode,
+  });
+  persistStore();
+  return {
+    ok: true,
+    admin: {
+      userId: entry.userId,
+      shortCode: entry.shortCode,
+      label: entry.label,
+      permissions,
+      createdAt: entry.createdAt,
+    },
+  };
+}
+
+export function updateDelegatedAdmin(params: {
+  userId: string;
+  password?: string;
+  label?: string;
+  permissions?: Partial<AdminPermissions>;
+}): {
+  ok: boolean;
+  message?: string;
+  admin?: {
+    userId: string;
+    shortCode: string;
+    label: string;
+    permissions: AdminPermissions;
+    createdAt: number;
+  };
+} {
+  const entry = state.delegatedAdmins.find((a) => a.userId === params.userId.trim());
+  if (!entry) return { ok: false, message: 'المشرف غير موجود.' };
+  if (typeof params.password === 'string' && params.password.trim()) {
+    const pass = params.password.trim();
+    if (pass.length < 6 || pass.length > 128) {
+      return { ok: false, message: 'كلمة مرور المشرف يجب أن تكون بين 6 و 128 حرفاً.' };
+    }
+    entry.passwordHash = hashPassword(pass);
+    entry.tokenVersion = (entry.tokenVersion || 1) + 1;
+  }
+  if (typeof params.label === 'string' && params.label.trim()) {
+    entry.label = params.label.trim().slice(0, 32);
+    const u = state.users[entry.userId];
+    if (u?.badge?.key === 'admin') {
+      u.badge.label = entry.label;
+    }
+  }
+  if (params.permissions && typeof params.permissions === 'object') {
+    entry.permissions = normalizeAdminPermissions({
+      ...normalizeAdminPermissions(entry.permissions),
+      ...params.permissions,
+    });
+  }
+  logSecurityEvent({
+    type: 'STAFF_UPDATED',
+    severity: 'info',
+    summary: `تم تحديث صلاحيات/رمز المشرف #${entry.shortCode}`,
+    actorShortCode: entry.shortCode,
+  });
+  persistStore();
+  return {
+    ok: true,
+    admin: {
+      userId: entry.userId,
+      shortCode: entry.shortCode,
+      label: entry.label,
+      permissions: normalizeAdminPermissions(entry.permissions),
+      createdAt: entry.createdAt,
+    },
+  };
+}
+
+export function revokeAdminFromUser(userId: string): boolean {
+  const id = userId.trim();
+  if (id === state.ownerUserId) return false;
+  const before = state.delegatedAdmins.length;
+  state.delegatedAdmins = state.delegatedAdmins.filter((a) => a.userId !== id);
+  const user = state.users[id];
+  if (user) {
+    user.staffRole = null;
+    if (user.badge?.key === 'admin') {
+      user.badge = null;
+    }
+    logSecurityEvent({
+      type: 'STAFF_UPDATED',
+      severity: 'warn',
+      summary: `تم سحب صلاحية المشرف من #${user.shortCode}`,
+      actorShortCode: user.shortCode,
+    });
+  }
+  persistStore();
+  return state.delegatedAdmins.length !== before || Boolean(user);
+}
+
+export function updateUserByAdmin(
+  userId: string,
+  patch: {
+    gender?: Gender | null;
+    displayName?: string;
+    bio?: string;
+    secretMode?: boolean;
+    role?: ChatRole;
+    reputation?: number;
+  }
+): StoredUser | null {
+  const user = state.users[userId.trim()];
+  if (!user) return null;
+  if ('gender' in patch) {
+    user.gender = patch.gender === 'boy' || patch.gender === 'girl' ? patch.gender : null;
+  }
+  if (typeof patch.displayName === 'string') {
+    user.displayName = patch.displayName.replace(/[\r\n]+/g, ' ').trim().slice(0, 22);
+  }
+  if (typeof patch.bio === 'string') {
+    user.bio = patch.bio.replace(/[\r\n]+/g, ' ').trim().slice(0, 90);
+  }
+  if (typeof patch.secretMode === 'boolean') {
+    user.secretMode = patch.secretMode;
+  }
+  if (patch.role === 'venter' || patch.role === 'listener' || patch.role === 'chat') {
+    user.role = patch.role;
+  }
+  if (typeof patch.reputation === 'number' && Number.isFinite(patch.reputation)) {
+    user.reputation = Math.max(0, Math.min(100, Math.round(patch.reputation)));
+  }
+  logSecurityEvent({
+    type: 'CONFIG_UPDATED',
+    severity: 'info',
+    summary: `تم تعديل بيانات المستخدم #${user.shortCode} من لوحة الإدارة`,
+    actorShortCode: user.shortCode,
+  });
+  persistStore();
+  return user;
+}
+
+export function resetUserByAdmin(userId: string, clearFriends = false): StoredUser | null {
+  const user = state.users[userId.trim()];
+  if (!user) return null;
+  user.gender = null;
+  user.role = 'chat';
+  user.bio = '';
+  user.displayName = '';
+  user.secretMode = false;
+  user.reputation = 100;
+  user.reportsCount = 0;
+  user.profanityStrikes = 0;
+  user.gratitudeCount = 0;
+  user.gratitudeTags = {};
+  user.banned = false;
+  user.banReason = null;
+  user.bannedAt = null;
+  user.tempBanUntil = null;
+  user.tempBanReason = null;
+  if (clearFriends) {
+    for (const fid of user.friendIds) {
+      const f = state.users[fid];
+      if (f) {
+        f.friendIds = f.friendIds.filter((id) => id !== user.userId);
+        delete f.friendAddedAt[user.userId];
+      }
+      delete state.dms[dmKey(user.userId, fid)];
+    }
+    user.friendIds = [];
+    user.friendAddedAt = {};
+    user.pinnedFriendIds = [];
+    user.blockedUserIds = [];
+    user.pendingRequests = [];
+  }
+  logSecurityEvent({
+    type: 'CONFIG_UPDATED',
+    severity: 'warn',
+    summary: `تم تصفير بيانات المستخدم #${user.shortCode}${clearFriends ? ' مع الأصدقاء والرسائل' : ''}`,
+    actorShortCode: user.shortCode,
+  });
+  persistStore();
+  return user;
+}
+
+export function resetDatabase(preserveAdminPassword = true): void {
+  const next: StoreData = {
+    secret: state.secret,
+    adminPasswordHash: preserveAdminPassword ? state.adminPasswordHash : null,
+    ownerTokenVersion: (state.ownerTokenVersion || 1) + 1,
+    ownerUserId: null,
+    ownerTagline: '',
+    announcement: null,
+    adsConfig: state.adsConfig || createDefaultAdsConfig(),
+    delegatedAdmins: [],
+    invites: { active: [], used: [] },
+    users: {},
+    dms: {},
+    reports: [],
+    securityConfig: { ...DEFAULT_SECURITY_CONFIG },
+    securityEvents: [
+      {
+        id: `ev-${Date.now()}-reset`,
+        type: 'CONFIG_UPDATED',
+        severity: 'warn',
+        summary: 'تم تصفير قاعدة البيانات بالكامل',
+        timestamp: Date.now(),
+      },
+    ],
+    blockedIpHashes: [],
+    customBannedWords: [],
+    vents: [],
+  };
+  state = next;
+  persistStore(next);
+}
+
+export function purgeNonOwnerUsers(mode: 'inactive' | 'all', onlineUserIds: Set<string>): number {
+  let removed = 0;
+  const adminIds = new Set(state.delegatedAdmins.map((a) => a.userId));
+  const keptUsers: Record<string, StoredUser> = {};
+  const removedIds = new Set<string>();
+
+  for (const [uid, u] of Object.entries(state.users)) {
+    const isProtected = uid === state.ownerUserId || adminIds.has(uid);
+    const shouldRemove =
+      !isProtected && (mode === 'all' || !onlineUserIds.has(uid));
+    if (shouldRemove) {
+      removed += 1;
+      removedIds.add(uid);
+    } else {
+      keptUsers[uid] = u;
+    }
+  }
+
+  if (removed > 0) {
+    state.users = keptUsers;
+    // Clean dangling friend/request/DM references to removed users
+    for (const u of Object.values(state.users)) {
+      u.friendIds = u.friendIds.filter((fid) => !removedIds.has(fid));
+      u.pendingRequests = u.pendingRequests.filter((r) => !removedIds.has(r.fromUserId));
+      if (u.pinnedFriendIds) u.pinnedFriendIds = u.pinnedFriendIds.filter((fid) => !removedIds.has(fid));
+      if (u.blockedUserIds) u.blockedUserIds = u.blockedUserIds.filter((bid) => !removedIds.has(bid));
+    }
+    for (const key of Object.keys(state.dms)) {
+      const [a, b] = key.split('::');
+      if (removedIds.has(a) || removedIds.has(b)) {
+        delete state.dms[key];
+      }
+    }
+    logSecurityEvent({
+      type: 'CONFIG_UPDATED',
+      severity: 'warn',
+      summary: `تم مسح ${removed} مستخدم (${mode === 'all' ? 'جميع غير المالك/المشرفين' : 'غير المتصلين فقط'})`,
+    });
+    persistStore();
+  }
+  return removed;
 }
 
 export function touchUser(userId: string): void {
@@ -286,6 +1444,268 @@ export function verifyExpatToken(token: unknown): boolean {
   return safeEqual(sig, expected);
 }
 
+// --- Security Config, Events, Blocked IPs & Custom Words ---
+export function getSecurityConfig(): SecurityConfig {
+  return { ...state.securityConfig };
+}
+
+export function getModerationPolicy() {
+  return {
+    blockLinks: state.securityConfig.blockLinks,
+    blockPhones: state.securityConfig.blockPhones,
+    strictProfanity: state.securityConfig.strictProfanity,
+    antiBlackmail: state.securityConfig.antiBlackmail,
+    customBannedWords: state.customBannedWords,
+  };
+}
+
+export function updateSecurityConfig(patch: Partial<SecurityConfig>): SecurityConfig {
+  const next: SecurityConfig = { ...state.securityConfig };
+  const boolKeys: Array<keyof SecurityConfig> = [
+    'iraqOnlyEnabled',
+    'blockVpn',
+    'blockLinks',
+    'blockPhones',
+    'strictProfanity',
+    'antiBlackmail',
+    'antiFlood',
+    'ventWallEnabled',
+    'maintenanceMode',
+  ];
+  for (const key of boolKeys) {
+    if (typeof patch[key] === 'boolean') {
+      (next[key] as boolean) = patch[key] as boolean;
+    }
+  }
+  if (typeof patch.maxStrikesBeforeBan === 'number' && Number.isFinite(patch.maxStrikesBeforeBan)) {
+    next.maxStrikesBeforeBan = Math.min(10, Math.max(2, Math.round(patch.maxStrikesBeforeBan)));
+  }
+  if (
+    typeof patch.minChatSecondsBeforeSkip === 'number' &&
+    Number.isFinite(patch.minChatSecondsBeforeSkip)
+  ) {
+    next.minChatSecondsBeforeSkip = Math.min(90, Math.max(0, Math.round(patch.minChatSecondsBeforeSkip)));
+  }
+  if (typeof patch.fastSkipLimit === 'number' && Number.isFinite(patch.fastSkipLimit)) {
+    next.fastSkipLimit = Math.min(10, Math.max(1, Math.round(patch.fastSkipLimit)));
+  }
+  if (typeof patch.fastSkipCooldownSec === 'number' && Number.isFinite(patch.fastSkipCooldownSec)) {
+    next.fastSkipCooldownSec = Math.min(300, Math.max(10, Math.round(patch.fastSkipCooldownSec)));
+  }
+  if (
+    typeof patch.secretNameBanMinutes === 'number' &&
+    Number.isFinite(patch.secretNameBanMinutes)
+  ) {
+    next.secretNameBanMinutes = Math.min(180, Math.max(1, Math.round(patch.secretNameBanMinutes)));
+  }
+  if (typeof patch.maintenanceMessage === 'string') {
+    next.maintenanceMessage = patch.maintenanceMessage.replace(/[\r\n]+/g, ' ').trim().slice(0, 240);
+  }
+  if (typeof patch.maintenanceEta === 'string') {
+    next.maintenanceEta = patch.maintenanceEta.replace(/[\r\n]+/g, ' ').trim().slice(0, 60);
+  }
+  state.securityConfig = next;
+  logSecurityEvent({
+    type: 'CONFIG_UPDATED',
+    severity: 'info',
+    summary: 'تم تحديث إعدادات درع الحماية المتطور',
+  });
+  persistStore();
+  return { ...state.securityConfig };
+}
+
+export function logSecurityEvent(params: {
+  type: SecurityEventType;
+  severity: 'info' | 'warn' | 'high';
+  summary: string;
+  actorShortCode?: string;
+  ipMasked?: string;
+}): SecurityEvent {
+  const ev: SecurityEvent = {
+    id: `sec_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+    type: params.type,
+    severity: params.severity,
+    summary: params.summary.slice(0, 220),
+    actorShortCode: params.actorShortCode,
+    ipMasked: params.ipMasked,
+    timestamp: Date.now(),
+  };
+  state.securityEvents.unshift(ev);
+  if (state.securityEvents.length > 250) {
+    state.securityEvents = state.securityEvents.slice(0, 250);
+  }
+  persistStore();
+  return ev;
+}
+
+export function isIpHashBlocked(ipHash: string): boolean {
+  return state.blockedIpHashes.some((e) => e.ipHash === ipHash);
+}
+
+export function addBlockedIpHash(ipHash: string, ipMasked: string, reason: string): BlockedIpEntry {
+  const existing = state.blockedIpHashes.find((e) => e.ipHash === ipHash);
+  if (existing) return existing;
+  const entry: BlockedIpEntry = {
+    ipHash,
+    ipMasked,
+    reason: reason.trim().slice(0, 140) || 'حظر إداري للشبكة',
+    blockedAt: Date.now(),
+  };
+  state.blockedIpHashes.unshift(entry);
+  if (state.blockedIpHashes.length > 200) {
+    state.blockedIpHashes = state.blockedIpHashes.slice(0, 200);
+  }
+  logSecurityEvent({
+    type: 'IP_BLOCKED',
+    severity: 'high',
+    summary: `تم حظر عنوان شبكة (${ipMasked})`,
+    ipMasked,
+  });
+  persistStore();
+  return entry;
+}
+
+export function removeBlockedIpHash(ipHash: string): boolean {
+  const before = state.blockedIpHashes.length;
+  state.blockedIpHashes = state.blockedIpHashes.filter((e) => e.ipHash !== ipHash);
+  if (state.blockedIpHashes.length !== before) {
+    persistStore();
+    return true;
+  }
+  return false;
+}
+
+export function addCustomBannedWord(raw: string): string[] {
+  const clean = raw.trim().slice(0, 60);
+  if (clean.length >= 2 && !state.customBannedWords.includes(clean)) {
+    state.customBannedWords.unshift(clean);
+    if (state.customBannedWords.length > 100) {
+      state.customBannedWords = state.customBannedWords.slice(0, 100);
+    }
+    persistStore();
+  }
+  return [...state.customBannedWords];
+}
+
+export function removeCustomBannedWord(word: string): string[] {
+  const before = state.customBannedWords.length;
+  state.customBannedWords = state.customBannedWords.filter((w) => w !== word);
+  if (state.customBannedWords.length !== before) {
+    persistStore();
+  }
+  return [...state.customBannedWords];
+}
+
+export function getSecurityOverview(stats: { onlineCount: number; activeRooms: number }) {
+  const now = Date.now();
+  const last24hEvents = state.securityEvents.filter((e) => now - e.timestamp < 24 * 60 * 60 * 1000);
+  const threatsBlocked24h = last24hEvents.filter(
+    (e) =>
+      e.type === 'MODERATION_BLOCK' ||
+      e.type === 'FLOOD_BLOCK' ||
+      e.type === 'AUTO_BAN' ||
+      e.type === 'ADMIN_LOCKOUT' ||
+      e.type === 'VPN_BLOCKED' ||
+      e.type === 'IP_BLOCKED'
+  ).length;
+
+  return {
+    config: { ...state.securityConfig },
+    events: state.securityEvents.slice(0, 100),
+    blockedIps: state.blockedIpHashes,
+    customBannedWords: state.customBannedWords,
+    stats: {
+      onlineCount: stats.onlineCount,
+      activeRooms: stats.activeRooms,
+      totalUsers: Object.keys(state.users).length,
+      bannedUsers: Object.values(state.users).filter((u) => u.banned).length,
+      pendingReports: state.reports.filter((r) => r.status === 'pending').length,
+      threatsBlocked24h,
+      ventsCount: state.vents.length,
+    },
+  };
+}
+
+// --- Vent Wall (حائط الفضفضة) ---
+export function listPublicVents(viewerUserId?: string | null): PublicVentPost[] {
+  return state.vents.slice(0, 40).map((v) => {
+    const author = state.users[v.authorUserId];
+    return {
+      id: v.id,
+      authorShortCode: v.authorShortCode,
+      authorBadge: author?.badge || null,
+      authorStaffRole: author?.staffRole || null,
+      mood: v.mood,
+      text: v.text,
+      hearts: v.hearts,
+      heartedByMe: Boolean(viewerUserId && v.heartedBy.includes(viewerUserId)),
+      createdAt: v.createdAt,
+    };
+  });
+}
+
+export function createVentPost(params: {
+  authorUserId: string;
+  authorShortCode: string;
+  mood: string;
+  text: string;
+}): VentPost {
+  const post: VentPost = {
+    id: `v_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+    authorUserId: params.authorUserId,
+    authorShortCode: params.authorShortCode,
+    mood: params.mood.slice(0, 32) || 'فضفضة مفتوحة',
+    text: params.text.trim().slice(0, 260),
+    hearts: 0,
+    heartedBy: [],
+    createdAt: Date.now(),
+  };
+  state.vents.unshift(post);
+  if (state.vents.length > 80) {
+    state.vents = state.vents.slice(0, 80);
+  }
+  persistStore();
+  return post;
+}
+
+export function toggleHeartVent(ventId: string, userId: string): PublicVentPost | null {
+  const post = state.vents.find((v) => v.id === ventId);
+  if (!post) return null;
+  const idx = post.heartedBy.indexOf(userId);
+  if (idx === -1) {
+    post.heartedBy.push(userId);
+    post.hearts = post.heartedBy.length;
+  } else {
+    post.heartedBy.splice(idx, 1);
+    post.hearts = post.heartedBy.length;
+  }
+  persistStore();
+  return {
+    id: post.id,
+    authorShortCode: post.authorShortCode,
+    mood: post.mood,
+    text: post.text,
+    hearts: post.hearts,
+    heartedByMe: post.heartedBy.includes(userId),
+    createdAt: post.createdAt,
+  };
+}
+
+export function deleteVentPost(ventId: string): boolean {
+  const before = state.vents.length;
+  state.vents = state.vents.filter((v) => v.id !== ventId);
+  if (state.vents.length !== before) {
+    logSecurityEvent({
+      type: 'VENT_DELETED',
+      severity: 'info',
+      summary: 'تم حذف منشور من حائط الفضفضة بواسطة الإدارة',
+    });
+    persistStore();
+    return true;
+  }
+  return false;
+}
+
 // --- Admin Auth ---
 export function getAdminStatus(): { configured: boolean; usesEnvOverride: boolean } {
   const usesEnvOverride = Boolean(process.env.ADMIN_PASSCODE?.trim());
@@ -300,20 +1720,59 @@ function hashPassword(password: string): string {
 }
 
 function verifyPasswordHash(password: string, stored: string): boolean {
-  const [salt, hash] = stored.split(':');
-  if (!salt || !hash) return false;
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-  return safeEqual(derived, hash);
+  if (!password || password.length > 128) return false;
+  const parts = stored.split(':');
+  if (parts.length !== 2) return false;
+  const [salt, hash] = parts;
+  if (!salt || !hash || !/^[0-9a-f]{32}$/i.test(salt) || !/^[0-9a-f]{128}$/i.test(hash)) {
+    return false;
+  }
+  try {
+    const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+    return safeEqual(derived, hash);
+  } catch {
+    return false;
+  }
 }
 
 export function setupAdminPassword(password: string): boolean {
   if (getAdminStatus().configured) return false;
   state.adminPasswordHash = hashPassword(password);
+  state.ownerTokenVersion = (state.ownerTokenVersion || 1) + 1;
   persistStore();
   return true;
 }
 
+export function changeAdminPassword(
+  currentPassword: string,
+  newPassword: string
+): { ok: boolean; message?: string } {
+  const status = getAdminStatus();
+  if (status.usesEnvOverride) {
+    return {
+      ok: false,
+      message: 'رمز الإدارة مضبوط عبر متغيرات البيئة في الخادم ولا يمكن تعديله من الواجهة.',
+    };
+  }
+  if (!verifyAdminPassword(currentPassword)) {
+    return { ok: false, message: 'رمز الإدارة الحالي غير صحيح.' };
+  }
+  if (newPassword.trim().length < 8 || newPassword.trim().length > 128) {
+    return { ok: false, message: 'يجب أن يتكون الرمز الجديد من 8 أحرف على الأقل.' };
+  }
+  state.adminPasswordHash = hashPassword(newPassword.trim());
+  state.ownerTokenVersion = (state.ownerTokenVersion || 1) + 1;
+  logSecurityEvent({
+    type: 'CONFIG_UPDATED',
+    severity: 'info',
+    summary: 'تم تغيير رمز دخول راعي الموقع بنجاح وإبطال الجلسات القديمة',
+  });
+  persistStore();
+  return { ok: true };
+}
+
 export function verifyAdminPassword(password: string): boolean {
+  if (!password || password.length > 128) return false;
   const envPass = process.env.ADMIN_PASSCODE?.trim();
   if (envPass) {
     return safeEqual(password, envPass);
@@ -322,31 +1781,123 @@ export function verifyAdminPassword(password: string): boolean {
   return verifyPasswordHash(password, state.adminPasswordHash);
 }
 
-export function signAdminToken(): string {
-  const exp = Date.now() + 12 * 60 * 60 * 1000;
-  const payload = Buffer.from(JSON.stringify({ role: 'admin', exp })).toString('base64url');
+export function verifyStaffLogin(password: string): {
+  staffRole: StaffRole;
+  userId: string | null;
+  shortCode: string | null;
+  label: string;
+  permissions: AdminPermissions;
+} | null {
+  if (!password || password.length > 128) return null;
+  if (verifyAdminPassword(password)) {
+    const owner = state.ownerUserId ? state.users[state.ownerUserId] : null;
+    return {
+      staffRole: 'owner',
+      userId: owner?.userId || null,
+      shortCode: owner?.shortCode || null,
+      label: 'راعي الموقع',
+      permissions: { ...OWNER_PERMISSIONS },
+    };
+  }
+  for (const admin of state.delegatedAdmins) {
+    if (verifyPasswordHash(password, admin.passwordHash)) {
+      return {
+        staffRole: 'admin',
+        userId: admin.userId,
+        shortCode: admin.shortCode,
+        label: admin.label,
+        permissions: normalizeAdminPermissions(admin.permissions),
+      };
+    }
+  }
+  return null;
+}
+
+export function signAdminToken(meta?: {
+  staffRole?: StaffRole;
+  userId?: string | null;
+  shortCode?: string | null;
+  label?: string;
+  permissions?: AdminPermissions;
+}): string {
+  const exp = Date.now() + 8 * 60 * 60 * 1000;
+  const isAdmin = meta?.staffRole === 'admin';
+  const adminEntry =
+    isAdmin && meta?.userId
+      ? state.delegatedAdmins.find((a) => a.userId === meta.userId)
+      : null;
+  const tv = isAdmin
+    ? adminEntry?.tokenVersion || 1
+    : state.ownerTokenVersion || 1;
+  const payloadObj: AdminTokenPayload = {
+    role: 'admin',
+    staffRole: isAdmin ? 'admin' : 'owner',
+    userId: meta?.userId ?? null,
+    shortCode: meta?.shortCode ?? null,
+    label: meta?.label || (isAdmin ? 'مشرف' : 'راعي الموقع'),
+    permissions: isAdmin ? normalizeAdminPermissions(meta?.permissions) : { ...OWNER_PERMISSIONS },
+    tv,
+    exp,
+  };
+  const payload = Buffer.from(JSON.stringify(payloadObj)).toString('base64url');
   const sig = hmacSign(`admin:${payload}`);
   return `${payload}.${sig}`;
 }
 
-export function verifyAdminToken(authHeader: unknown): boolean {
-  if (typeof authHeader !== 'string') return false;
+export function parseAdminToken(authHeader: unknown): AdminTokenPayload | null {
+  if (typeof authHeader !== 'string') return null;
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : authHeader.trim();
-  if (!token.includes('.')) return false;
+  if (!token.includes('.')) return null;
   const dotIdx = token.lastIndexOf('.');
   const payload = token.slice(0, dotIdx);
   const sig = token.slice(dotIdx + 1);
   const expected = hmacSign(`admin:${payload}`);
-  if (!safeEqual(sig, expected)) return false;
+  if (!safeEqual(sig, expected)) return null;
   try {
-    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
-      role?: string;
-      exp?: number;
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Partial<AdminTokenPayload>;
+    if (parsed.role !== 'admin' || typeof parsed.exp !== 'number' || parsed.exp <= Date.now()) {
+      return null;
+    }
+    const staffRole: StaffRole = parsed.staffRole === 'admin' ? 'admin' : 'owner';
+    // Ensure revoked delegated admins lose access immediately and permissions/password versions stay live
+    if (staffRole === 'admin') {
+      const liveEntry = parsed.userId
+        ? state.delegatedAdmins.find((a) => a.userId === parsed.userId)
+        : null;
+      if (!liveEntry) return null;
+      const expectedTv = liveEntry.tokenVersion || 1;
+      if (parsed.tv !== expectedTv) return null;
+      return {
+        role: 'admin',
+        staffRole: 'admin',
+        userId: liveEntry.userId,
+        shortCode: liveEntry.shortCode,
+        label: liveEntry.label,
+        permissions: normalizeAdminPermissions(liveEntry.permissions),
+        tv: expectedTv,
+        exp: parsed.exp,
+      };
+    }
+    const expectedOwnerTv = state.ownerTokenVersion || 1;
+    if (parsed.tv !== expectedOwnerTv) return null;
+    const owner = state.ownerUserId ? state.users[state.ownerUserId] : null;
+    return {
+      role: 'admin',
+      staffRole: 'owner',
+      userId: owner?.userId ?? (typeof parsed.userId === 'string' ? parsed.userId : null),
+      shortCode: owner?.shortCode ?? (typeof parsed.shortCode === 'string' ? parsed.shortCode : null),
+      label: typeof parsed.label === 'string' ? parsed.label : 'راعي الموقع',
+      permissions: { ...OWNER_PERMISSIONS },
+      tv: expectedOwnerTv,
+      exp: parsed.exp,
     };
-    return parsed.role === 'admin' && typeof parsed.exp === 'number' && parsed.exp > Date.now();
   } catch {
-    return false;
+    return null;
   }
+}
+
+export function verifyAdminToken(authHeader: unknown): boolean {
+  return Boolean(parseAdminToken(authHeader));
 }
 
 // --- Invites ---
@@ -365,7 +1916,7 @@ export function generateInvite(note: string): ActiveInvite {
     ...state.invites.used.map((c) => c.code),
   ]);
   do {
-    code = `SM-${randomSegment(4)}-${randomSegment(4)}`;
+    code = `FD-${randomSegment(4)}-${randomSegment(4)}`;
   } while (allCodes.has(code));
 
   const invite: ActiveInvite = {
@@ -376,6 +1927,116 @@ export function generateInvite(note: string): ActiveInvite {
   state.invites.active.unshift(invite);
   persistStore();
   return invite;
+}
+
+export function generateBatchInvites(count: number, note: string, prefixRaw = ''): ActiveInvite[] {
+  const safeCount = Math.min(20, Math.max(1, Math.round(count)));
+  const cleanPrefix = normalizeCustomInviteCode(prefixRaw).replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'FD';
+  const allCodes = new Set([
+    ...state.invites.active.map((c) => c.code.toUpperCase()),
+    ...state.invites.used.map((c) => c.code.toUpperCase()),
+  ]);
+  const created: ActiveInvite[] = [];
+  const cleanNote = note.trim().slice(0, 60);
+  const now = Date.now();
+  for (let i = 0; i < safeCount; i++) {
+    let code = '';
+    do {
+      code = `${cleanPrefix}-${randomSegment(4)}-${randomSegment(4)}`;
+    } while (allCodes.has(code));
+    allCodes.add(code);
+    const invite: ActiveInvite = {
+      code,
+      note: cleanNote,
+      createdAt: now,
+    };
+    created.push(invite);
+    state.invites.active.unshift(invite);
+  }
+  persistStore();
+  return created;
+}
+
+function normalizeCustomInviteCode(raw: string): string {
+  return raw
+    .normalize('NFKC')
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\u061C\uFEFF]/g, '')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .trim()
+    .replace(/\s+/g, '')
+    .toUpperCase();
+}
+
+export function createCustomInvite(
+  rawCode: string,
+  note: string
+): { ok: boolean; invite?: ActiveInvite; message?: string } {
+  const code = normalizeCustomInviteCode(rawCode);
+  if (!/^[A-Z0-9_-]{3,24}$/.test(code)) {
+    return {
+      ok: false,
+      message: 'الكود المخصص يجب أن يكون من 3 إلى 24 حرفاً إنجليزياً أو رقماً (أو - و _).',
+    };
+  }
+  const allCodes = new Set([
+    ...state.invites.active.map((c) => c.code.toUpperCase()),
+    ...state.invites.used.map((c) => c.code.toUpperCase()),
+  ]);
+  if (allCodes.has(code)) {
+    return { ok: false, message: 'هذا الكود موجود أو مستخدم مسبقاً.' };
+  }
+  const invite: ActiveInvite = {
+    code,
+    note: note.trim().slice(0, 60),
+    createdAt: Date.now(),
+  };
+  state.invites.active.unshift(invite);
+  logSecurityEvent({
+    type: 'CONFIG_UPDATED',
+    severity: 'info',
+    summary: `تم إنشاء كود دعوة مخصص (${code})`,
+  });
+  persistStore();
+  return { ok: true, invite };
+}
+
+export function updateInviteCode(
+  oldCodeRaw: string,
+  newCodeRaw: string,
+  newNote?: string
+): { ok: boolean; invite?: ActiveInvite; message?: string } {
+  const oldCode = normalizeCustomInviteCode(oldCodeRaw);
+  const newCode = normalizeCustomInviteCode(newCodeRaw);
+  if (!/^[A-Z0-9_-]{3,24}$/.test(newCode)) {
+    return {
+      ok: false,
+      message: 'الكود الجديد يجب أن يكون من 3 إلى 24 حرفاً إنجليزياً أو رقماً (أو - و _).',
+    };
+  }
+  const idx = state.invites.active.findIndex((i) => i.code.toUpperCase() === oldCode);
+  if (idx === -1) {
+    return { ok: false, message: 'الكود المطلوب تعديله غير موجود.' };
+  }
+  if (oldCode !== newCode) {
+    const clash =
+      state.invites.active.some((i, j) => j !== idx && i.code.toUpperCase() === newCode) ||
+      state.invites.used.some((i) => i.code.toUpperCase() === newCode);
+    if (clash) {
+      return { ok: false, message: 'الكود الجديد مستخدم أو موجود مسبقاً.' };
+    }
+  }
+  const target = state.invites.active[idx];
+  target.code = newCode;
+  if (typeof newNote === 'string') {
+    target.note = newNote.trim().slice(0, 60);
+  }
+  logSecurityEvent({
+    type: 'CONFIG_UPDATED',
+    severity: 'info',
+    summary: `تم تعديل كود دعوة مغترب من (${oldCode}) إلى (${newCode})`,
+  });
+  persistStore();
+  return { ok: true, invite: target };
 }
 
 export function listInvites(): { active: ActiveInvite[]; used: UsedInvite[] } {
@@ -415,6 +2076,12 @@ export function redeemInvite(rawCode: string, ipMasked: string): string | null {
     usedAt: Date.now(),
     usedIpMasked: ipMasked,
   });
+  logSecurityEvent({
+    type: 'INVITE_REDEEMED',
+    severity: 'info',
+    summary: `تم تفعيل كود مغترب (${invite.code})`,
+    ipMasked,
+  });
   persistStore();
   return signExpatToken(invite.code);
 }
@@ -422,13 +2089,21 @@ export function redeemInvite(rawCode: string, ipMasked: string): string | null {
 // --- Bans & Moderation Strikes ---
 export function recordModerationStrike(userId: string): { banned: boolean; banReason: string | null } {
   const user = getOrCreateUser(userId);
+  const maxStrikes = state.securityConfig.maxStrikesBeforeBan || 5;
+  const penalty = Math.max(15, Math.ceil(100 / maxStrikes));
   user.profanityStrikes += 1;
-  user.reputation = Math.max(0, user.reputation - 20);
+  user.reputation = Math.max(0, user.reputation - penalty);
 
-  if (!user.banned && (user.profanityStrikes >= 5 || user.reputation <= 0)) {
+  if (!user.banned && (user.profanityStrikes >= maxStrikes || user.reputation <= 0)) {
     user.banned = true;
-    user.banReason = 'تجاوز الحد المسموح من المخالفات وإرسال محتوى غير لائق';
+    user.banReason = 'تجاوز الحد المسموح من المخالفات وفق درع الحماية';
     user.bannedAt = Date.now();
+    logSecurityEvent({
+      type: 'AUTO_BAN',
+      severity: 'high',
+      summary: `حظر تلقائي للمستخدم #${user.shortCode} لتكرار المخالفات`,
+      actorShortCode: user.shortCode,
+    });
   }
   persistStore();
   return { banned: user.banned, banReason: user.banReason };
@@ -443,6 +2118,12 @@ export function recordUserReport(targetUserId: string): { banned: boolean; banRe
     user.banned = true;
     user.banReason = 'تعدد البلاغات من المستخدمين الآخرين';
     user.bannedAt = Date.now();
+    logSecurityEvent({
+      type: 'AUTO_BAN',
+      severity: 'high',
+      summary: `حظر تلقائي للمستخدم #${user.shortCode} بعد تعدد البلاغات`,
+      actorShortCode: user.shortCode,
+    });
   }
   persistStore();
   return { banned: user.banned, banReason: user.banReason };
@@ -459,6 +2140,26 @@ export function listBannedUsers(): BanRecord[] {
       bannedAt: u.bannedAt || Date.now(),
       reportsCount: u.reportsCount,
       profanityStrikes: u.profanityStrikes,
+    }));
+}
+
+export function listTempBannedUsers(): Array<{
+  userId: string;
+  shortCode: string;
+  tempBanUntil: number;
+  tempBanReason: string;
+  remainingSec: number;
+}> {
+  const now = Date.now();
+  return Object.values(state.users)
+    .filter((u) => typeof u.tempBanUntil === 'number' && u.tempBanUntil > now)
+    .sort((a, b) => (a.tempBanUntil || 0) - (b.tempBanUntil || 0))
+    .map((u) => ({
+      userId: u.userId,
+      shortCode: u.shortCode,
+      tempBanUntil: u.tempBanUntil!,
+      tempBanReason: u.tempBanReason || 'حظر مؤقت',
+      remainingSec: Math.max(1, Math.ceil((u.tempBanUntil! - now) / 1000)),
     }));
 }
 
@@ -496,6 +2197,12 @@ export function banUserByAdmin(userId: string, reason?: string): StoredUser | nu
   user.banned = true;
   user.banReason = reason?.trim() || 'حظر إداري بعد مراجعة السلوك';
   user.bannedAt = Date.now();
+  logSecurityEvent({
+    type: 'AUTO_BAN',
+    severity: 'high',
+    summary: `حظر إداري للمستخدم #${user.shortCode}`,
+    actorShortCode: user.shortCode,
+  });
   persistStore();
   return user;
 }
@@ -506,18 +2213,29 @@ export function listAllUsers(isOnlineFn: (uid: string) => boolean): AdminUserRec
       userId: u.userId,
       shortCode: u.shortCode || deriveShortCode(u.userId),
       gender: u.gender,
+      role: u.role || 'chat',
+      staffRole: u.staffRole || null,
+      badge: u.badge || null,
+      bio: u.bio || '',
+      displayName: u.displayName || '',
+      secretMode: Boolean(u.secretMode),
+      gratitudeCount: u.gratitudeCount || 0,
       reputation: u.reputation,
       reportsCount: u.reportsCount,
       profanityStrikes: u.profanityStrikes,
       banned: u.banned,
       banReason: u.banReason,
       bannedAt: u.bannedAt,
+      tempBanUntil: u.tempBanUntil && u.tempBanUntil > Date.now() ? u.tempBanUntil : null,
+      tempBanReason: u.tempBanUntil && u.tempBanUntil > Date.now() ? u.tempBanReason || null : null,
       friendsCount: u.friendIds.length,
       createdAt: u.createdAt || u.lastSeen,
       lastSeen: u.lastSeen,
       online: isOnlineFn(u.userId),
     }))
     .sort((a, b) => {
+      if (a.staffRole === 'owner' && b.staffRole !== 'owner') return -1;
+      if (b.staffRole === 'owner' && a.staffRole !== 'owner') return 1;
       if (a.online !== b.online) return a.online ? -1 : 1;
       return b.lastSeen - a.lastSeen;
     });
@@ -553,6 +2271,12 @@ export function createReportRecord(params: {
   if (state.reports.length > 500) {
     state.reports = state.reports.slice(0, 500);
   }
+  logSecurityEvent({
+    type: 'REPORT_CREATED',
+    severity: 'warn',
+    summary: `بلاغ جديد ضد #${params.reportedShortCode} (${rec.reason})`,
+    actorShortCode: params.reporterShortCode,
+  });
   persistStore();
   return rec;
 }
@@ -592,7 +2316,8 @@ export function reviewReport(
     report.status = 'reviewed_warned';
     target.profanityStrikes += 1;
     target.reputation = Math.max(0, target.reputation - 25);
-    if (!target.banned && (target.profanityStrikes >= 5 || target.reputation <= 0)) {
+    const maxStrikes = state.securityConfig.maxStrikesBeforeBan || 5;
+    if (!target.banned && (target.profanityStrikes >= maxStrikes || target.reputation <= 0)) {
       target.banned = true;
       target.banReason = cleanNote || `تراكم الإنذارات والبلاغات: ${report.reason}`;
       target.bannedAt = Date.now();
@@ -606,6 +2331,13 @@ export function reviewReport(
       target.reputation = Math.min(100, target.reputation + 35);
     }
   }
+
+  logSecurityEvent({
+    type: 'REPORT_REVIEWED',
+    severity: 'info',
+    summary: `مراجعة بلاغ #${report.reportedShortCode} — إجراء: ${action === 'ban' ? 'حظر' : action === 'warn' ? 'إنذار' : 'رفض'}`,
+    actorShortCode: report.reportedShortCode,
+  });
 
   persistStore();
   return {
@@ -665,59 +2397,167 @@ export function respondFriendRequest(
   };
 }
 
-export function reconcileClientFriends(
-  userId: string,
-  clientFriends: Array<{ userId: string; gender?: Gender | null; addedAt?: number }>
-): void {
-  const user = getOrCreateUser(userId);
-  let changed = false;
-  for (const cf of clientFriends) {
-    if (!isValidUserId(cf.userId) || cf.userId === userId) continue;
-    const friend = getOrCreateUser(cf.userId, cf.gender ?? null);
-    if (!user.friendIds.includes(cf.userId)) {
-      user.friendIds.push(cf.userId);
-      user.friendAddedAt[cf.userId] = cf.addedAt || Date.now();
-      changed = true;
-    }
-    if (!friend.friendIds.includes(userId)) {
-      friend.friendIds.push(userId);
-      friend.friendAddedAt[userId] = cf.addedAt || Date.now();
-      changed = true;
-    }
+export function isBlockedBetween(a: string, b: string): boolean {
+  const ua = state.users[a];
+  const ub = state.users[b];
+  if (ua?.blockedUserIds?.includes(b)) return true;
+  if (ub?.blockedUserIds?.includes(a)) return true;
+  return false;
+}
+
+export function removeFriend(userId: string, friendUserId: string): boolean {
+  const user = state.users[userId];
+  const other = state.users[friendUserId];
+  if (!user) return false;
+  const before = user.friendIds.length;
+  user.friendIds = user.friendIds.filter((id) => id !== friendUserId);
+  if (user.pinnedFriendIds) user.pinnedFriendIds = user.pinnedFriendIds.filter((id) => id !== friendUserId);
+  delete user.friendAddedAt[friendUserId];
+  if (other) {
+    other.friendIds = other.friendIds.filter((id) => id !== userId);
+    if (other.pinnedFriendIds) other.pinnedFriendIds = other.pinnedFriendIds.filter((id) => id !== userId);
+    delete other.friendAddedAt[userId];
   }
-  if (changed) persistStore();
+  persistStore();
+  return user.friendIds.length !== before;
+}
+
+export function blockUserForUser(userId: string, targetUserId: string): boolean {
+  const user = getOrCreateUser(userId);
+  if (!targetUserId || userId === targetUserId) return false;
+  if (!user.blockedUserIds) user.blockedUserIds = [];
+  if (!user.blockedUserIds.includes(targetUserId)) {
+    user.blockedUserIds.unshift(targetUserId);
+    if (user.blockedUserIds.length > 200) user.blockedUserIds = user.blockedUserIds.slice(0, 200);
+  }
+  user.pendingRequests = user.pendingRequests.filter((r) => r.fromUserId !== targetUserId);
+  const target = state.users[targetUserId];
+  if (target) {
+    target.pendingRequests = target.pendingRequests.filter((r) => r.fromUserId !== userId);
+  }
+  removeFriend(userId, targetUserId);
+  persistStore();
+  return true;
+}
+
+export function unblockUserForUser(userId: string, targetUserId: string): boolean {
+  const user = state.users[userId];
+  if (!user?.blockedUserIds) return false;
+  const before = user.blockedUserIds.length;
+  user.blockedUserIds = user.blockedUserIds.filter((id) => id !== targetUserId);
+  persistStore();
+  return user.blockedUserIds.length !== before;
+}
+
+export function togglePinFriend(userId: string, friendUserId: string): boolean {
+  const user = getOrCreateUser(userId);
+  if (!user.friendIds.includes(friendUserId)) return false;
+  if (!user.pinnedFriendIds) user.pinnedFriendIds = [];
+  let pinned = false;
+  if (user.pinnedFriendIds.includes(friendUserId)) {
+    user.pinnedFriendIds = user.pinnedFriendIds.filter((id) => id !== friendUserId);
+  } else {
+    user.pinnedFriendIds.unshift(friendUserId);
+    pinned = true;
+  }
+  persistStore();
+  return pinned;
 }
 
 export function getFriendsSnapshot(
   userId: string,
   isOnlineFn: (uid: string) => boolean
 ): {
-  friends: Array<{ userId: string; shortCode: string; gender: Gender | null; online: boolean; addedAt: number }>;
-  pending: Array<{ fromUserId: string; shortCode: string; gender: Gender | null }>;
+  friends: Array<{
+    userId: string;
+    shortCode: string;
+    gender: Gender | null;
+    online: boolean;
+    addedAt: number;
+    badge: UserBadge | null;
+    staffRole: StaffRole | null;
+    bio: string;
+    displayName: string;
+    secretMode: boolean;
+    pinned: boolean;
+    trustScore: number;
+    gratitudeCount: number;
+    lastMessage: string;
+    lastMessageAt: number | null;
+  }>;
+  pending: Array<{
+    fromUserId: string;
+    shortCode: string;
+    gender: Gender | null;
+    badge: UserBadge | null;
+    staffRole: StaffRole | null;
+    bio: string;
+    displayName: string;
+    secretMode: boolean;
+  }>;
+  blocked: Array<{
+    userId: string;
+    shortCode: string;
+    gender: Gender | null;
+  }>;
 } {
   const user = getOrCreateUser(userId);
+  const pinnedSet = new Set(user.pinnedFriendIds || []);
   const friends = user.friendIds
     .map((fid) => {
       const f = state.users[fid];
+      const history = state.dms[dmKey(userId, fid)];
+      const last = history && history.length > 0 ? history[history.length - 1] : null;
+      const isSecret = Boolean(f?.secretMode);
       return {
         userId: fid,
         shortCode: f?.shortCode || deriveShortCode(fid),
         gender: f?.gender ?? null,
         online: isOnlineFn(fid),
         addedAt: user.friendAddedAt[fid] || Date.now(),
+        badge: f?.badge || null,
+        staffRole: f?.staffRole || null,
+        bio: f?.bio || '',
+        displayName: isSecret ? '' : f?.displayName || '',
+        secretMode: isSecret,
+        pinned: pinnedSet.has(fid),
+        trustScore: f?.reputation ?? 100,
+        gratitudeCount: f?.gratitudeCount || 0,
+        lastMessage: last ? last.text.slice(0, 60) : '',
+        lastMessageAt: last ? last.timestamp : null,
       };
     })
-    .sort((a, b) =>
-      a.online === b.online ? b.addedAt - a.addedAt : a.online ? -1 : 1
-    );
+    .sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      if (a.online !== b.online) return a.online ? -1 : 1;
+      return (b.lastMessageAt || b.addedAt) - (a.lastMessageAt || a.addedAt);
+    });
 
-  const pending = user.pendingRequests.map((r) => ({
-    fromUserId: r.fromUserId,
-    shortCode: state.users[r.fromUserId]?.shortCode || deriveShortCode(r.fromUserId),
-    gender: state.users[r.fromUserId]?.gender ?? r.gender ?? null,
-  }));
+  const pending = user.pendingRequests.map((r) => {
+    const reqUser = state.users[r.fromUserId];
+    const isSecret = Boolean(reqUser?.secretMode);
+    return {
+      fromUserId: r.fromUserId,
+      shortCode: reqUser?.shortCode || deriveShortCode(r.fromUserId),
+      gender: reqUser?.gender ?? r.gender ?? null,
+      badge: reqUser?.badge || null,
+      staffRole: reqUser?.staffRole || null,
+      bio: reqUser?.bio || '',
+      displayName: isSecret ? '' : reqUser?.displayName || '',
+      secretMode: isSecret,
+    };
+  });
 
-  return { friends, pending };
+  const blocked = (user.blockedUserIds || []).map((bid) => {
+    const bu = state.users[bid];
+    return {
+      userId: bid,
+      shortCode: bu?.shortCode || deriveShortCode(bid),
+      gender: bu?.gender ?? null,
+    };
+  });
+
+  return { friends, pending, blocked };
 }
 
 function dmKey(a: string, b: string): string {
@@ -752,3 +2592,162 @@ export function appendDmMessage(senderId: string, friendId: string, text: string
   persistStore();
   return msg;
 }
+
+// --- Sponsored Ads Management ---
+export function getAdsConfig(): AdsConfig {
+  if (!state.adsConfig) state.adsConfig = createDefaultAdsConfig();
+  return {
+    masterEnabled: state.adsConfig.masterEnabled,
+    rotateSeconds: state.adsConfig.rotateSeconds,
+    ads: [...state.adsConfig.ads].sort((a, b) =>
+      b.priority !== a.priority ? b.priority - a.priority : b.updatedAt - a.updatedAt
+    ),
+  };
+}
+
+export function getPublicAds(now = Date.now()): PublicAdsPayload {
+  const cfg = getAdsConfig();
+  if (!cfg.masterEnabled) {
+    return { masterEnabled: false, rotateSeconds: cfg.rotateSeconds, ads: [] };
+  }
+  const active = cfg.ads
+    .filter((ad) => {
+      if (!ad.enabled) return false;
+      if (ad.startsAt && now < ad.startsAt) return false;
+      if (ad.endsAt && now > ad.endsAt) return false;
+      return Boolean(ad.title.trim() || ad.description.trim() || ad.imageUrl);
+    })
+    .map(({ clicks: _c, impressions: _i, ...pub }) => pub);
+  return { masterEnabled: true, rotateSeconds: cfg.rotateSeconds, ads: active };
+}
+
+export function updateAdsSettings(patch: {
+  masterEnabled?: boolean;
+  rotateSeconds?: number;
+}): AdsConfig {
+  if (!state.adsConfig) state.adsConfig = createDefaultAdsConfig();
+  if (typeof patch.masterEnabled === 'boolean') {
+    state.adsConfig.masterEnabled = patch.masterEnabled;
+  }
+  if (typeof patch.rotateSeconds === 'number' && Number.isFinite(patch.rotateSeconds)) {
+    state.adsConfig.rotateSeconds = Math.max(0, Math.min(120, Math.round(patch.rotateSeconds)));
+  }
+  logSecurityEvent({
+    type: 'ADS_UPDATED',
+    severity: 'info',
+    summary: `تحديث إعدادات الإعلانات (الحالة: ${state.adsConfig.masterEnabled ? 'مفعّلة' : 'مخفية'})`,
+  });
+  persistStore();
+  return getAdsConfig();
+}
+
+export function createAd(payload: Partial<AdItem>): { ok: boolean; ad?: AdItem; message?: string } {
+  if (!state.adsConfig) state.adsConfig = createDefaultAdsConfig();
+  if (state.adsConfig.ads.length >= 30) {
+    return { ok: false, message: 'الحد الأقصى للإعلانات هو 30 إعلاناً.' };
+  }
+  const ad = normalizeAdItem({ ...payload, clicks: 0, impressions: 0 });
+  if (!ad.title && !ad.description && !ad.imageUrl) {
+    return { ok: false, message: 'أضف عنواناً أو وصفاً أو صورة للإعلان.' };
+  }
+  state.adsConfig.ads.unshift(ad);
+  logSecurityEvent({
+    type: 'ADS_UPDATED',
+    severity: 'info',
+    summary: `إضافة إعلان جديد: ${ad.title.slice(0, 40) || ad.id}`,
+  });
+  persistStore();
+  return { ok: true, ad };
+}
+
+export function updateAd(
+  id: string,
+  payload: Partial<AdItem>
+): { ok: boolean; ad?: AdItem; message?: string } {
+  if (!state.adsConfig) state.adsConfig = createDefaultAdsConfig();
+  const idx = state.adsConfig.ads.findIndex((a) => a.id === id);
+  if (idx === -1) return { ok: false, message: 'الإعلان غير موجود.' };
+  const updated = normalizeAdItem(
+    { ...payload, clicks: state.adsConfig.ads[idx].clicks, impressions: state.adsConfig.ads[idx].impressions },
+    state.adsConfig.ads[idx]
+  );
+  if (!updated.title && !updated.description && !updated.imageUrl) {
+    return { ok: false, message: 'لا يمكن ترك الإعلان فارغاً تماماً.' };
+  }
+  state.adsConfig.ads[idx] = updated;
+  logSecurityEvent({
+    type: 'ADS_UPDATED',
+    severity: 'info',
+    summary: `تعديل إعلان: ${updated.title.slice(0, 40) || updated.id} (${updated.enabled ? 'مفعّل' : 'مخفي'})`,
+  });
+  persistStore();
+  return { ok: true, ad: updated };
+}
+
+export function duplicateAd(id: string): { ok: boolean; ad?: AdItem; message?: string } {
+  if (!state.adsConfig) state.adsConfig = createDefaultAdsConfig();
+  if (state.adsConfig.ads.length >= 30) {
+    return { ok: false, message: 'الحد الأقصى للإعلانات هو 30 إعلاناً.' };
+  }
+  const source = state.adsConfig.ads.find((a) => a.id === id);
+  if (!source) return { ok: false, message: 'الإعلان غير موجود.' };
+  const now = Date.now();
+  const copy: AdItem = {
+    ...source,
+    id: `ad-${now}-${crypto.randomBytes(3).toString('hex')}`,
+    enabled: false,
+    title: source.title ? `${source.title.slice(0, 108)} (نسخة)` : '',
+    clicks: 0,
+    impressions: 0,
+    createdAt: now,
+    updatedAt: now,
+  };
+  state.adsConfig.ads.unshift(copy);
+  persistStore();
+  return { ok: true, ad: copy };
+}
+
+export function deleteAd(id: string): boolean {
+  if (!state.adsConfig) return false;
+  const before = state.adsConfig.ads.length;
+  state.adsConfig.ads = state.adsConfig.ads.filter((a) => a.id !== id);
+  if (state.adsConfig.ads.length !== before) {
+    logSecurityEvent({
+      type: 'ADS_UPDATED',
+      severity: 'info',
+      summary: `حذف مساحة إعلانية (${id})`,
+    });
+    persistStore();
+    return true;
+  }
+  return false;
+}
+
+export function resetAdStats(id: string): AdItem | null {
+  if (!state.adsConfig) return null;
+  const ad = state.adsConfig.ads.find((a) => a.id === id);
+  if (!ad) return null;
+  ad.clicks = 0;
+  ad.impressions = 0;
+  persistStore();
+  return ad;
+}
+
+export function recordAdClick(id: string): boolean {
+  if (!state.adsConfig) return false;
+  const ad = state.adsConfig.ads.find((a) => a.id === id);
+  if (!ad || !ad.enabled) return false;
+  ad.clicks = (ad.clicks || 0) + 1;
+  persistStore();
+  return true;
+}
+
+export function recordAdImpression(id: string): boolean {
+  if (!state.adsConfig) return false;
+  const ad = state.adsConfig.ads.find((a) => a.id === id);
+  if (!ad || !ad.enabled) return false;
+  ad.impressions = (ad.impressions || 0) + 1;
+  persistStore();
+  return true;
+}
+
