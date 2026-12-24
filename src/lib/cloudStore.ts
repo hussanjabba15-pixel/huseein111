@@ -20,7 +20,13 @@ import type {
   AdTheme,
   AdsConfig,
   BlockedIpEntry,
+  LaunchAccentTheme,
+  LaunchAccessCode,
   LaunchConfig,
+  LaunchReadinessItem,
+  LaunchReadinessMode,
+  LaunchReadinessStatus,
+  LaunchSocialLinks,
   LaunchWaitlistEntry,
   PublicVentPost,
   ReportRecord,
@@ -113,6 +119,43 @@ function normalizeReportStatus(val: unknown): ReportStatus {
 // Launch Config
 // ============================================================
 
+const VALID_READINESS_MODES: LaunchReadinessMode[] = ['time', 'manual', 'milestones'];
+const VALID_READINESS_STATUSES: LaunchReadinessStatus[] = ['done', 'active', 'todo'];
+const VALID_LAUNCH_THEMES: LaunchAccentTheme[] = ['indigo', 'emerald', 'amber', 'sky', 'rose'];
+
+function normalizeLaunchReadinessItems(raw: unknown): LaunchReadinessItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .slice(0, 10)
+    .map((item, idx) => {
+      const statusRaw = String(item.status || 'todo');
+      const status: LaunchReadinessStatus = VALID_READINESS_STATUSES.includes(
+        statusRaw as LaunchReadinessStatus
+      )
+        ? (statusRaw as LaunchReadinessStatus)
+        : 'todo';
+      const defaultPct = status === 'done' ? 100 : status === 'active' ? 50 : 0;
+      return {
+        id: sanitizeId(typeof item.id === 'string' ? item.id : `ms-${idx + 1}`, `ms-${idx + 1}`),
+        label: clampStr(item.label, 80) || 'مرحلة تجهيز',
+        status,
+        percent: Math.round(clampNum(item.percent, 0, 100, defaultPct)),
+      };
+    });
+}
+
+function normalizeLaunchSocials(raw: unknown): LaunchSocialLinks {
+  const s = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  return {
+    telegram: safeUrl(s.telegram),
+    instagram: safeUrl(s.instagram),
+    x: safeUrl(s.x),
+    tiktok: safeUrl(s.tiktok),
+    whatsapp: safeUrl(s.whatsapp),
+  };
+}
+
 export async function fetchCloudLaunchConfig(): Promise<LaunchConfig | null> {
   if (!isFirebaseEnabled || !db) return null;
   const path = 'siteConfig/launch';
@@ -120,6 +163,16 @@ export async function fetchCloudLaunchConfig(): Promise<LaunchConfig | null> {
     const snap = await getDoc(doc(db, 'siteConfig', 'launch'));
     if (!snap.exists()) return null;
     const d = snap.data();
+    const readinessMode: LaunchReadinessMode = VALID_READINESS_MODES.includes(
+      d.readinessMode as LaunchReadinessMode
+    )
+      ? (d.readinessMode as LaunchReadinessMode)
+      : 'time';
+    const accentTheme: LaunchAccentTheme = VALID_LAUNCH_THEMES.includes(
+      d.accentTheme as LaunchAccentTheme
+    )
+      ? (d.accentTheme as LaunchAccentTheme)
+      : 'indigo';
     return {
       enabled: Boolean(d.enabled),
       badgeText: typeof d.badgeText === 'string' ? d.badgeText : '',
@@ -134,6 +187,35 @@ export async function fetchCloudLaunchConfig(): Promise<LaunchConfig | null> {
         : [],
       ctaText: typeof d.ctaText === 'string' ? d.ctaText : '',
       ctaUrl: typeof d.ctaUrl === 'string' ? d.ctaUrl : '',
+      readinessMode,
+      readinessPercent: Math.round(clampNum(d.readinessPercent, 0, 100, 75)),
+      readinessLabel: typeof d.readinessLabel === 'string' && d.readinessLabel.trim()
+        ? d.readinessLabel
+        : 'نسبة الجاهزية',
+      showReadinessBar: d.showReadinessBar !== false,
+      showMilestones: Boolean(d.showMilestones),
+      readinessItems: normalizeLaunchReadinessItems(d.readinessItems),
+      accentTheme,
+      tickerText: typeof d.tickerText === 'string' ? d.tickerText : '',
+      showWaitlistCount: d.showWaitlistCount !== false,
+      earlyAccessEnabled: d.earlyAccessEnabled !== false,
+      earlyAccessTitle:
+        typeof d.earlyAccessTitle === 'string' && d.earlyAccessTitle.trim()
+          ? d.earlyAccessTitle
+          : 'عندك كود دخول خاص؟',
+      earlyAccessHint:
+        typeof d.earlyAccessHint === 'string'
+          ? d.earlyAccessHint
+          : 'إذا وصلك كود دخول مبكر من الإدارة، أدخله هنا لفتح الموقع لك فوراً.',
+      vipWelcomeMessage:
+        typeof d.vipWelcomeMessage === 'string'
+          ? d.vipWelcomeMessage
+          : 'تم تفعيل دخولك المبكر بنجاح — أهلاً بك قبل الافتتاح الرسمي!',
+      accessDeniedMessage:
+        typeof d.accessDeniedMessage === 'string'
+          ? d.accessDeniedMessage
+          : 'هذا الكود غير صحيح أو موقوف أو استُخدم الحد الأقصى المسموح.',
+      socials: normalizeLaunchSocials(d.socials),
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
@@ -158,6 +240,21 @@ export async function saveCloudLaunchConfig(cfg: LaunchConfig): Promise<void> {
       .slice(0, 6),
     ctaText: clampStr(cfg.ctaText, 50),
     ctaUrl: safeUrl(cfg.ctaUrl),
+    readinessMode: VALID_READINESS_MODES.includes(cfg.readinessMode) ? cfg.readinessMode : 'time',
+    readinessPercent: Math.round(clampNum(cfg.readinessPercent, 0, 100, 75)),
+    readinessLabel: clampStr(cfg.readinessLabel, 40) || 'نسبة الجاهزية',
+    showReadinessBar: cfg.showReadinessBar !== false,
+    showMilestones: Boolean(cfg.showMilestones),
+    readinessItems: normalizeLaunchReadinessItems(cfg.readinessItems),
+    accentTheme: VALID_LAUNCH_THEMES.includes(cfg.accentTheme) ? cfg.accentTheme : 'indigo',
+    tickerText: clampStr(cfg.tickerText, 140),
+    showWaitlistCount: cfg.showWaitlistCount !== false,
+    earlyAccessEnabled: cfg.earlyAccessEnabled !== false,
+    earlyAccessTitle: clampStr(cfg.earlyAccessTitle, 80) || 'عندك كود دخول خاص؟',
+    earlyAccessHint: clampStr(cfg.earlyAccessHint, 140),
+    vipWelcomeMessage: clampStr(cfg.vipWelcomeMessage, 180),
+    accessDeniedMessage: clampStr(cfg.accessDeniedMessage, 180),
+    socials: normalizeLaunchSocials(cfg.socials),
     updatedAt: serverTimestamp(),
   };
   try {
@@ -255,18 +352,28 @@ export function toPublicAnnouncement(settings: CloudSiteSettings | null): SiteAn
 // Launch Waitlist
 // ============================================================
 
-export async function submitCloudWaitlist(contact: string, note = ''): Promise<string | null> {
+export async function submitCloudWaitlist(
+  contact: string,
+  note = '',
+  code?: string,
+  position?: number
+): Promise<string | null> {
   if (!isFirebaseEnabled || !db) return null;
   const id = sanitizeId(`wl-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, 'wl');
   const path = `launchWaitlist/${id}`;
   const cleanContact = clampStr(contact, 120);
   if (cleanContact.length < 3) return null;
+  const payload: Record<string, unknown> = {
+    contact: cleanContact,
+    note: clampStr(note, 160),
+    createdAt: serverTimestamp(),
+  };
+  if (code && code.trim()) payload.code = clampStr(code.toUpperCase(), 24);
+  if (typeof position === 'number' && Number.isFinite(position) && position > 0) {
+    payload.position = Math.floor(position);
+  }
   try {
-    await setDoc(doc(db, 'launchWaitlist', id), {
-      contact: cleanContact,
-      note: clampStr(note, 160),
-      createdAt: serverTimestamp(),
-    });
+    await setDoc(doc(db, 'launchWaitlist', id), payload);
     return id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -285,6 +392,8 @@ export async function fetchCloudWaitlist(): Promise<LaunchWaitlistEntry[]> {
         id: docSnap.id,
         contact: typeof d.contact === 'string' ? d.contact : '',
         note: typeof d.note === 'string' ? d.note : '',
+        code: typeof d.code === 'string' && d.code ? d.code : undefined,
+        position: typeof d.position === 'number' && d.position > 0 ? d.position : undefined,
         createdAt: tsToMillis(d.createdAt),
       };
     });
@@ -299,6 +408,78 @@ export async function deleteCloudWaitlistEntry(id: string): Promise<void> {
   const path = `launchWaitlist/${safeId}`;
   try {
     await deleteDoc(doc(db, 'launchWaitlist', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ============================================================
+// Launch Early-Access Codes (Admin-only)
+// ============================================================
+
+export async function fetchCloudLaunchCodes(): Promise<LaunchAccessCode[]> {
+  if (!isFirebaseEnabled || !db) return [];
+  const path = 'launchCodes';
+  try {
+    const q = query(collection(db, 'launchCodes'), orderBy('createdAt', 'desc'), limit(300));
+    const snap = await getDocs(q);
+    return snap.docs.map((docSnap) => {
+      const d = docSnap.data();
+      return {
+        code: docSnap.id,
+        label: typeof d.label === 'string' ? d.label : '',
+        email: typeof d.email === 'string' ? d.email : '',
+        note: typeof d.note === 'string' ? d.note : '',
+        enabled: Boolean(d.enabled),
+        maxUses: Math.round(clampNum(d.maxUses, 1, 500, 1)),
+        usesCount: Math.round(clampNum(d.usesCount, 0, 10000, 0)),
+        expiresAt: typeof d.expiresAt === 'number' && d.expiresAt > 0 ? d.expiresAt : null,
+        lastUsedAt: typeof d.lastUsedAt === 'number' && d.lastUsedAt > 0 ? d.lastUsedAt : null,
+        waitlistId: typeof d.waitlistId === 'string' && d.waitlistId ? d.waitlistId : undefined,
+        tokenVersion: Math.max(1, Math.round(clampNum(d.tokenVersion, 1, 1000000, 1))),
+        createdAt: tsToMillis(d.createdAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveCloudLaunchCode(item: LaunchAccessCode): Promise<void> {
+  if (!isFirebaseEnabled || !db) return;
+  const safeCode = sanitizeId(item.code.toUpperCase(), 'FDFD');
+  const path = `launchCodes/${safeCode}`;
+  const ref = doc(db, 'launchCodes', safeCode);
+  const fields: Record<string, unknown> = {
+    label: clampStr(item.label, 80),
+    email: clampStr(item.email, 120).toLowerCase(),
+    note: clampStr(item.note, 160),
+    enabled: Boolean(item.enabled),
+    maxUses: Math.round(clampNum(item.maxUses, 1, 500, 1)),
+    usesCount: Math.round(clampNum(item.usesCount, 0, 10000, 0)),
+    expiresAt: item.expiresAt && item.expiresAt > 0 ? Math.floor(item.expiresAt) : 0,
+    lastUsedAt: item.lastUsedAt && item.lastUsedAt > 0 ? Math.floor(item.lastUsedAt) : 0,
+    tokenVersion: Math.max(1, Math.round(clampNum(item.tokenVersion, 1, 1000000, 1))),
+  };
+  if (item.waitlistId) fields.waitlistId = clampStr(item.waitlistId, 100);
+  try {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, fields);
+      return;
+    }
+    await setDoc(ref, { ...fields, createdAt: serverTimestamp() });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteCloudLaunchCode(code: string): Promise<void> {
+  if (!isFirebaseEnabled || !db) return;
+  const safeCode = sanitizeId(code.toUpperCase(), 'FDFD');
+  const path = `launchCodes/${safeCode}`;
+  try {
+    await deleteDoc(doc(db, 'launchCodes', safeCode));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -890,6 +1071,7 @@ export async function deleteCloudInvite(code: string): Promise<void> {
 
 export interface CloudSyncSummary {
   launch: boolean;
+  launchCodes: number;
   settings: boolean;
   security: boolean;
   updates: number;
@@ -904,6 +1086,7 @@ export interface CloudSyncSummary {
 export async function syncAllToCloud(adminToken: string): Promise<CloudSyncSummary> {
   const summary: CloudSyncSummary = {
     launch: false,
+    launchCodes: 0,
     settings: false,
     security: false,
     updates: 0,
@@ -933,7 +1116,7 @@ export async function syncAllToCloud(adminToken: string): Promise<CloudSyncSumma
   const accessData = accessRes?.ok ? await accessRes.json().catch(() => null) : null;
   const secData = secRes?.ok ? await secRes.json().catch(() => null) : null;
 
-  // 1) Launch config + waitlist
+  // 1) Launch config + waitlist + personal access codes
   if (launchRes?.ok) {
     const lData = await launchRes.json().catch(() => null);
     if (lData?.ok && lData.config) {
@@ -948,13 +1131,24 @@ export async function syncAllToCloud(adminToken: string): Promise<CloudSyncSumma
         const ref = doc(db, 'launchWaitlist', safeId);
         const snap = await getDoc(ref);
         if (!snap.exists()) {
-          await setDoc(ref, {
+          const payload: Record<string, unknown> = {
             contact: cleanContact,
             note: clampStr(entry.note || '', 160),
             createdAt: serverTimestamp(),
-          });
+          };
+          if (entry.code) payload.code = clampStr(entry.code.toUpperCase(), 24);
+          if (typeof entry.position === 'number' && entry.position > 0) {
+            payload.position = Math.floor(entry.position);
+          }
+          await setDoc(ref, payload);
           summary.waitlist += 1;
         }
+      }
+    }
+    if (lData?.ok && Array.isArray(lData.codes)) {
+      for (const c of lData.codes as LaunchAccessCode[]) {
+        await saveCloudLaunchCode(c);
+        summary.launchCodes += 1;
       }
     }
   }

@@ -11,9 +11,11 @@ import UpdatesModal from './components/UpdatesModal';
 import {
   buildApiHeaders,
   clearExpatPass,
+  clearLaunchPass,
   getCachedDmHistory,
   getExpatPass,
   getInitialTheme,
+  getLaunchPass,
   getOrCreateUserUuid,
   getStoredFriends,
   getStoredGender,
@@ -25,6 +27,7 @@ import {
   renameFriendInList,
   saveCachedDmHistory,
   saveExpatPass,
+  saveLaunchPass,
   saveShortCode,
   saveStoredFriends,
   saveStoredGender,
@@ -35,7 +38,7 @@ import {
   saveUserUuid,
   upsertFriend,
 } from './lib/storage';
-import { Megaphone, X } from 'lucide-react';
+import { KeyRound, Megaphone, X } from 'lucide-react';
 import {
   fetchCloudAdsConfig,
   fetchCloudLaunchConfig,
@@ -50,6 +53,7 @@ import type {
   FriendItem,
   Gender,
   GeoAccess,
+  LaunchAccessSession,
   LaunchPublicConfig,
   PendingFriendRequest,
   PublicAdsPayload,
@@ -92,6 +96,8 @@ export default function App() {
   const [dismissedAnnouncementAt, setDismissedAnnouncementAt] = useState<number>(0);
   const [adsData, setAdsData] = useState<PublicAdsPayload | null>(null);
   const [launchConfig, setLaunchConfig] = useState<LaunchPublicConfig | null>(null);
+  const [launchAccess, setLaunchAccess] = useState<LaunchAccessSession | null>(null);
+  const [dismissedVipBanner, setDismissedVipBanner] = useState(false);
   const [updatesCount, setUpdatesCount] = useState<number>(0);
   const [updatesOpen, setUpdatesOpen] = useState(false);
   const [previewingLaunch, setPreviewingLaunch] = useState(false);
@@ -109,6 +115,7 @@ export default function App() {
   const wsSenderRef = useRef<((payload: unknown) => boolean) | null>(null);
   const activeDmFriendRef = useRef<FriendItem | null>(null);
   const referralSentRef = useRef(false);
+  const magicAccessTriedRef = useRef(false);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -427,10 +434,14 @@ export default function App() {
     setGeoError(null);
 
     const token = overrideToken ?? getExpatPass();
+    const launchPass = getLaunchPass();
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (token) {
       headers['x-expat-pass'] = token;
       headers.Authorization = `Bearer ${token}`;
+    }
+    if (launchPass) {
+      headers['x-launch-pass'] = launchPass;
     }
 
     try {
@@ -441,6 +452,12 @@ export default function App() {
       const data: GeoAccess = await res.json();
       if (!data.allowed && token) {
         clearExpatPass();
+      }
+      if (data.launchUnlocked && data.launchAccess) {
+        setLaunchAccess(data.launchAccess);
+      } else {
+        setLaunchAccess(null);
+        if (launchPass) clearLaunchPass();
       }
       setGeoAccess(data);
       setAnnouncement(data.announcement || null);
@@ -457,10 +474,43 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    checkAccess(false).then(() => {
+    const runBoot = async () => {
+      // Auto-redeem personal early-access magic link (?access=FDFD-XXXX)
+      if (!magicAccessTriedRef.current && typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        const accessCode = params.get('access')?.trim().toUpperCase();
+        if (accessCode && accessCode.length >= 3) {
+          magicAccessTriedRef.current = true;
+          try {
+            const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+            const existingPass = getLaunchPass();
+            if (existingPass) headers['x-launch-pass'] = existingPass;
+            const r = await fetch('/api/launch/redeem-code', {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({ code: accessCode }),
+            });
+            const d = await r.json();
+            if (r.ok && d.ok && d.token) {
+              saveLaunchPass(d.token);
+              setLaunchAccess({
+                code: d.code || accessCode,
+                label: d.label || '',
+                welcomeMessage: d.welcomeMessage || '',
+              });
+            }
+          } catch {}
+          params.delete('access');
+          const nextSearch = params.toString();
+          const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+          window.history.replaceState(null, '', nextUrl);
+        }
+      }
+      await checkAccess(false);
       void refreshAdsHttp();
       void refreshCloudSettingsHttp();
-    });
+    };
+    void runBoot();
     void refreshLaunchHttp();
   }, [checkAccess, refreshAdsHttp, refreshCloudSettingsHttp, refreshLaunchHttp]);
 
@@ -754,6 +804,7 @@ export default function App() {
     );
   } else if (
     launchConfig?.enabled &&
+    !launchAccess &&
     !adminOpen &&
     selfStaffRole !== 'owner' &&
     selfStaffRole !== 'admin'
@@ -765,6 +816,11 @@ export default function App() {
         onToggleTheme={handleToggleTheme}
         onSecretAdminTrigger={handleOpenAdmin}
         onOpenUpdates={() => setUpdatesOpen(true)}
+        onAccessUnlocked={(session) => {
+          setLaunchAccess(session);
+          setDismissedVipBanner(false);
+          void checkAccess(true);
+        }}
         onEnterPreviewDone={() => checkAccess(true)}
       />
     );
@@ -847,8 +903,45 @@ export default function App() {
       announcement.updatedAt !== dismissedAnnouncementAt
   );
 
+  const showVipLaunchBanner = Boolean(
+    launchConfig?.enabled && launchAccess && !dismissedVipBanner && !adminOpen
+  );
+
   return (
     <>
+      {showVipLaunchBanner && launchAccess && (
+        <div
+          role="status"
+          className="relative z-40 bg-gradient-to-l from-emerald-700 via-emerald-600 to-teal-600 text-white px-4 py-2 text-xs sm:text-sm font-bold flex flex-wrap items-center justify-center gap-2 shadow-xs"
+        >
+          <KeyRound className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span className="text-center leading-snug">
+            {launchAccess.welcomeMessage || 'تم تفعيل دخولك المبكر بنجاح!'}
+            {launchAccess.label ? ` — أهلاً ${launchAccess.label}` : ''}
+          </span>
+          <span className="px-2 py-0.5 rounded bg-black/20 font-mono text-[11px]" dir="ltr">
+            {launchAccess.code}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              clearLaunchPass();
+              setLaunchAccess(null);
+            }}
+            className="underline text-[11px] opacity-90 hover:opacity-100 cursor-pointer"
+          >
+            خروج
+          </button>
+          <button
+            type="button"
+            onClick={() => setDismissedVipBanner(true)}
+            aria-label="إغلاق الشريط"
+            className="absolute left-3 p-1 rounded-lg hover:bg-black/15 transition-colors cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       {showAnnouncement && announcement && (
         <div
           role="status"
@@ -899,7 +992,7 @@ export default function App() {
       {!userGender &&
         geoAccess?.allowed &&
         !(geoAccess.maintenanceMode && selfStaffRole !== 'owner' && selfStaffRole !== 'admin') &&
-        !(launchConfig?.enabled && selfStaffRole !== 'owner' && selfStaffRole !== 'admin') && (
+        !(launchConfig?.enabled && !launchAccess && selfStaffRole !== 'owner' && selfStaffRole !== 'admin') && (
           <GenderModal onSelectGender={handleSelectGender} />
         )}
       {adminOpen && (

@@ -122,6 +122,8 @@ export interface GeoAccess {
   dailyQuestion?: string;
   ads?: PublicAdsPayload;
   launch?: LaunchPublicConfig;
+  launchUnlocked?: boolean;
+  launchAccess?: LaunchAccessSession | null;
   updatesCount?: number;
 }
 
@@ -362,11 +364,54 @@ export interface PublicAdsPayload {
   ads: Omit<AdItem, 'clicks' | 'impressions'>[];
 }
 
+export type LaunchReadinessMode = 'time' | 'manual' | 'milestones';
+export type LaunchReadinessStatus = 'done' | 'active' | 'todo';
+export type LaunchAccentTheme = 'indigo' | 'emerald' | 'amber' | 'sky' | 'rose';
+
+export interface LaunchReadinessItem {
+  id: string;
+  label: string;
+  status: LaunchReadinessStatus;
+  percent: number;
+}
+
+export interface LaunchSocialLinks {
+  telegram: string;
+  instagram: string;
+  x: string;
+  tiktok: string;
+  whatsapp: string;
+}
+
+export interface LaunchAccessCode {
+  code: string;
+  label: string;
+  email: string;
+  note: string;
+  enabled: boolean;
+  maxUses: number;
+  usesCount: number;
+  expiresAt: number | null;
+  createdAt: number;
+  lastUsedAt: number | null;
+  waitlistId?: string;
+  tokenVersion: number;
+}
+
+export interface LaunchAccessSession {
+  code: string;
+  label: string;
+  welcomeMessage: string;
+}
+
 export interface LaunchWaitlistEntry {
   id: string;
   contact: string;
   note: string;
   createdAt: number;
+  code?: string;
+  position?: number;
+  unlocked?: boolean;
 }
 
 export interface LaunchConfig {
@@ -381,20 +426,24 @@ export interface LaunchConfig {
   highlights: string[];
   ctaText: string;
   ctaUrl: string;
+  readinessMode: LaunchReadinessMode;
+  readinessPercent: number;
+  readinessLabel: string;
+  showReadinessBar: boolean;
+  showMilestones: boolean;
+  readinessItems: LaunchReadinessItem[];
+  accentTheme: LaunchAccentTheme;
+  tickerText: string;
+  showWaitlistCount: boolean;
+  earlyAccessEnabled: boolean;
+  earlyAccessTitle: string;
+  earlyAccessHint: string;
+  vipWelcomeMessage: string;
+  accessDeniedMessage: string;
+  socials: LaunchSocialLinks;
 }
 
-export interface LaunchPublicConfig {
-  enabled: boolean;
-  badgeText: string;
-  title: string;
-  subtitle: string;
-  targetAt: number;
-  startedAt: number;
-  autoOpenOnZero: boolean;
-  waitlistEnabled: boolean;
-  highlights: string[];
-  ctaText: string;
-  ctaUrl: string;
+export interface LaunchPublicConfig extends LaunchConfig {
   waitlistCount: number;
 }
 

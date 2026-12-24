@@ -498,11 +498,84 @@ export function buildApiHeaders(overridePass?: string): Record<string, string> {
     headers['x-expat-pass'] = pass;
     headers.Authorization = `Bearer ${pass}`;
   }
+  const launchPass = getLaunchPass();
+  if (launchPass) {
+    headers['x-launch-pass'] = launchPass;
+  }
   const userTok = getStoredUserToken();
   if (userTok) {
     headers['x-user-token'] = userTok;
   }
   return headers;
+}
+
+const LAUNCH_PASS_KEY = 'fadfad_launch_pass';
+const LAUNCH_TICKET_KEY = 'fadfad_launch_ticket';
+
+export function getLaunchPass(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(LAUNCH_PASS_KEY) || window.sessionStorage.getItem(LAUNCH_PASS_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function saveLaunchPass(token: string): void {
+  if (!token || typeof token !== 'string') return;
+  try {
+    window.localStorage.setItem(LAUNCH_PASS_KEY, token);
+  } catch {}
+  try {
+    window.sessionStorage.setItem(LAUNCH_PASS_KEY, token);
+  } catch {}
+}
+
+export function clearLaunchPass(): void {
+  try {
+    window.localStorage.removeItem(LAUNCH_PASS_KEY);
+  } catch {}
+  try {
+    window.sessionStorage.removeItem(LAUNCH_PASS_KEY);
+  } catch {}
+}
+
+export interface StoredLaunchTicket {
+  code: string;
+  contact: string;
+  position: number;
+  note?: string;
+}
+
+export function getStoredLaunchTicket(): StoredLaunchTicket | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(LAUNCH_TICKET_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as Partial<StoredLaunchTicket>;
+    if (typeof p.code !== 'string' || !p.code.trim()) return null;
+    return {
+      code: p.code.trim().toUpperCase(),
+      contact: typeof p.contact === 'string' ? p.contact : '',
+      position: typeof p.position === 'number' && p.position > 0 ? p.position : 1,
+      note: typeof p.note === 'string' ? p.note : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveStoredLaunchTicket(ticket: StoredLaunchTicket): void {
+  if (typeof window === 'undefined' || !ticket.code) return;
+  try {
+    window.localStorage.setItem(LAUNCH_TICKET_KEY, JSON.stringify(ticket));
+  } catch {}
+}
+
+export function clearStoredLaunchTicket(): void {
+  try {
+    window.localStorage.removeItem(LAUNCH_TICKET_KEY);
+  } catch {}
 }
 
 // Client-side pre-check mirroring the advanced server normalization engine

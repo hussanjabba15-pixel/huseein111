@@ -1,20 +1,32 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   Check,
   Cloud,
   Copy,
   Cpu,
+  Download,
   Eye,
   EyeOff,
+  KeyRound,
+  Link2,
+  Lock,
+  LockOpen,
   LogOut,
   Mail,
+  Palette,
   Pencil,
   Pin,
   Plus,
   RefreshCw,
   Rocket,
+  RotateCcw,
+  Search,
   Send,
   ShieldCheck,
+  Sliders,
   Sparkles,
   Trash2,
   Users,
@@ -33,18 +45,28 @@ import {
   subscribeRedirectAuthError,
 } from '../lib/firebase';
 import {
+  deleteCloudLaunchCode,
   deleteCloudUpdate,
   deleteCloudWaitlistEntry,
+  fetchCloudLaunchCodes,
   fetchCloudLaunchConfig,
   fetchCloudUpdates,
   fetchCloudWaitlist,
+  saveCloudLaunchCode,
   saveCloudLaunchConfig,
   saveCloudUpdate,
   syncAllToCloud,
 } from '../lib/cloudStore';
+import { computeMilestoneReadiness } from './LaunchScreen';
 import type {
   AiProviderStatus,
+  LaunchAccentTheme,
+  LaunchAccessCode,
   LaunchConfig,
+  LaunchReadinessItem,
+  LaunchReadinessMode,
+  LaunchReadinessStatus,
+  LaunchSocialLinks,
   LaunchWaitlistEntry,
   UpdateCategory,
   UpdateItem,
@@ -179,7 +201,8 @@ export function CloudSyncCard({
         summary.updates > 0 ? `التحديثات (${summary.updates})` : null,
         summary.ads > 0 ? `الإعلانات (${summary.ads})` : null,
         summary.waitlist > 0 ? `الانتظار (${summary.waitlist})` : null,
-        summary.invites > 0 ? `الأكواد (${summary.invites})` : null,
+        summary.launchCodes > 0 ? `أكواد الافتتاح (${summary.launchCodes})` : null,
+        summary.invites > 0 ? `المغتربين (${summary.invites})` : null,
         summary.blockedIps > 0 ? `IP (${summary.blockedIps})` : null,
         summary.reports > 0 ? `البلاغات (${summary.reports})` : null,
         summary.vents > 0 ? `الفضفضة (${summary.vents})` : null,
@@ -363,6 +386,16 @@ export function AiProviderStatusCard({
   );
 }
 
+const LAUNCH_THEME_OPTIONS: Array<{ id: LaunchAccentTheme; label: string; dot: string }> = [
+  { id: 'indigo', label: 'بنفسجي كوني', dot: 'bg-[#4353e5]' },
+  { id: 'emerald', label: 'زمردي هادئ', dot: 'bg-emerald-500' },
+  { id: 'amber', label: 'ذهبي فاخر', dot: 'bg-amber-500' },
+  { id: 'sky', label: 'سماوي ليلي', dot: 'bg-sky-500' },
+  { id: 'rose', label: 'وردي دافئ', dot: 'bg-rose-500' },
+];
+
+type LaunchSubTab = 'design' | 'codes' | 'waitlist' | 'email';
+
 export function AdminLaunchTab({
   adminToken,
   showToast,
@@ -372,8 +405,10 @@ export function AdminLaunchTab({
   showToast: (msg: string) => void;
   onPreviewLaunch?: () => void;
 }) {
+  const [subTab, setSubTab] = useState<LaunchSubTab>('design');
   const [config, setConfig] = useState<LaunchConfig | null>(null);
   const [waitlist, setWaitlist] = useState<LaunchWaitlistEntry[]>([]);
+  const [codes, setCodes] = useState<LaunchAccessCode[]>([]);
   const [cloudUser, setCloudUser] = useState<User | null>(null);
   const [emailStatus, setEmailStatus] = useState<{ configured: boolean; from: string } | null>(null);
   const [emailSubject, setEmailSubject] = useState('تم افتتاح فضفض رسمياً! أهلاً بك');
@@ -385,20 +420,56 @@ export function AdminLaunchTab({
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
-  const [copiedWaitlist, setCopiedWaitlist] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const cloudHydratedRef = useRef(false);
 
-  // Editable local fields
+  // Waitlist search & filter
+  const [wlSearch, setWlSearch] = useState('');
+  const [wlFilter, setWlFilter] = useState<'all' | 'valid' | 'unlocked' | 'waiting'>('all');
+
+  // New access code form
+  const [newCodeCustom, setNewCodeCustom] = useState('');
+  const [newCodeLabel, setNewCodeLabel] = useState('');
+  const [newCodeEmail, setNewCodeEmail] = useState('');
+  const [newCodeMaxUses, setNewCodeMaxUses] = useState(1);
+  const [newCodeExpireHours, setNewCodeExpireHours] = useState('');
+  const [newCodeNote, setNewCodeNote] = useState('');
+
+  // Editable launch config fields
   const [badgeText, setBadgeText] = useState('');
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [targetInput, setTargetInput] = useState('');
   const [autoOpenOnZero, setAutoOpenOnZero] = useState(true);
   const [waitlistEnabled, setWaitlistEnabled] = useState(true);
+  const [showWaitlistCount, setShowWaitlistCount] = useState(true);
   const [h1, setH1] = useState('');
   const [h2, setH2] = useState('');
   const [h3, setH3] = useState('');
   const [ctaText, setCtaText] = useState('');
   const [ctaUrl, setCtaUrl] = useState('');
+
+  // Readiness & customization fields
+  const [readinessMode, setReadinessMode] = useState<LaunchReadinessMode>('milestones');
+  const [readinessPercent, setReadinessPercent] = useState(75);
+  const [readinessLabel, setReadinessLabel] = useState('نسبة الجاهزية');
+  const [showReadinessBar, setShowReadinessBar] = useState(true);
+  const [showMilestones, setShowMilestones] = useState(true);
+  const [readinessItems, setReadinessItems] = useState<LaunchReadinessItem[]>([]);
+  const [accentTheme, setAccentTheme] = useState<LaunchAccentTheme>('indigo');
+  const [tickerText, setTickerText] = useState('');
+  const [earlyAccessEnabled, setEarlyAccessEnabled] = useState(true);
+  const [earlyAccessTitle, setEarlyAccessTitle] = useState('عندك كود دخول خاص؟');
+  const [earlyAccessHint, setEarlyAccessHint] = useState('');
+  const [vipWelcomeMessage, setVipWelcomeMessage] = useState('');
+  const [accessDeniedMessage, setAccessDeniedMessage] = useState('');
+  const [socials, setSocials] = useState<LaunchSocialLinks>({
+    telegram: '',
+    instagram: '',
+    x: '',
+    tiktok: '',
+    whatsapp: '',
+  });
 
   const hydrate = (cfg: LaunchConfig) => {
     setConfig(cfg);
@@ -408,11 +479,32 @@ export function AdminLaunchTab({
     setTargetInput(toDatetimeLocal(cfg.targetAt));
     setAutoOpenOnZero(Boolean(cfg.autoOpenOnZero));
     setWaitlistEnabled(Boolean(cfg.waitlistEnabled));
+    setShowWaitlistCount(cfg.showWaitlistCount !== false);
     setH1(cfg.highlights?.[0] || '');
     setH2(cfg.highlights?.[1] || '');
     setH3(cfg.highlights?.[2] || '');
     setCtaText(cfg.ctaText || '');
     setCtaUrl(cfg.ctaUrl || '');
+    setReadinessMode(cfg.readinessMode || 'time');
+    setReadinessPercent(typeof cfg.readinessPercent === 'number' ? cfg.readinessPercent : 75);
+    setReadinessLabel(cfg.readinessLabel || 'نسبة الجاهزية');
+    setShowReadinessBar(cfg.showReadinessBar !== false);
+    setShowMilestones(Boolean(cfg.showMilestones));
+    setReadinessItems(Array.isArray(cfg.readinessItems) ? cfg.readinessItems : []);
+    setAccentTheme(cfg.accentTheme || 'indigo');
+    setTickerText(cfg.tickerText || '');
+    setEarlyAccessEnabled(cfg.earlyAccessEnabled !== false);
+    setEarlyAccessTitle(cfg.earlyAccessTitle || 'عندك كود دخول خاص؟');
+    setEarlyAccessHint(cfg.earlyAccessHint || '');
+    setVipWelcomeMessage(cfg.vipWelcomeMessage || '');
+    setAccessDeniedMessage(cfg.accessDeniedMessage || '');
+    setSocials({
+      telegram: cfg.socials?.telegram || '',
+      instagram: cfg.socials?.instagram || '',
+      x: cfg.socials?.x || '',
+      tiktok: cfg.socials?.tiktok || '',
+      whatsapp: cfg.socials?.whatsapp || '',
+    });
   };
 
   const loadLaunch = useCallback(async () => {
@@ -438,15 +530,72 @@ export function AdminLaunchTab({
         });
       }
       const serverWl: LaunchWaitlistEntry[] = Array.isArray(data.waitlist) ? data.waitlist : [];
+      const serverCodes: LaunchAccessCode[] = Array.isArray(data.codes) ? data.codes : [];
+
       if (cloudUser) {
-        const cloudWl = await fetchCloudWaitlist().catch(() => []);
-        const merged = new Map<string, LaunchWaitlistEntry>();
-        for (const w of [...cloudWl, ...serverWl]) {
-          merged.set(w.contact.toLowerCase(), w);
+        const [cloudWl, cloudCodes] = await Promise.all([
+          fetchCloudWaitlist().catch(() => []),
+          fetchCloudLaunchCodes().catch(() => []),
+        ]);
+
+        // Hydrate server RAM from Cloud Firestore once on connect so codes & config survive redeploys
+        if (!cloudHydratedRef.current && (cloudCodes.length > 0 || cloudWl.length > 0 || cloudCfg)) {
+          cloudHydratedRef.current = true;
+          const syncRes = await fetch('/api/admin/launch/codes/sync', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${adminToken}`,
+            },
+            body: JSON.stringify({
+              codes: cloudCodes,
+              waitlist: cloudWl,
+              config: cloudCfg,
+            }),
+          }).catch(() => null);
+          if (syncRes?.ok) {
+            const syncData = await syncRes.json().catch(() => null);
+            if (syncData?.ok) {
+              if (Array.isArray(syncData.codes)) setCodes(syncData.codes);
+              if (Array.isArray(syncData.waitlist)) setWaitlist(syncData.waitlist);
+              if (syncData.config) hydrate(syncData.config);
+              return;
+            }
+          }
         }
-        setWaitlist(Array.from(merged.values()).sort((a, b) => b.createdAt - a.createdAt));
+
+        const mergedCodes = new Map<string, LaunchAccessCode>();
+        for (const c of [...cloudCodes, ...serverCodes]) {
+          mergedCodes.set(c.code.toUpperCase(), c);
+        }
+        const codesList = Array.from(mergedCodes.values()).sort((a, b) => b.createdAt - a.createdAt);
+        setCodes(codesList);
+
+        const codeEnabledByEmail = new Map<string, boolean>();
+        const codeEnabledByCode = new Map<string, boolean>();
+        for (const c of codesList) {
+          codeEnabledByCode.set(c.code.toUpperCase(), c.enabled);
+          if (c.email) codeEnabledByEmail.set(c.email.toLowerCase(), c.enabled);
+        }
+
+        const mergedWl = new Map<string, LaunchWaitlistEntry>();
+        for (const w of [...cloudWl, ...serverWl]) {
+          const prev = mergedWl.get(w.contact.toLowerCase());
+          const code = w.code || prev?.code;
+          mergedWl.set(w.contact.toLowerCase(), {
+            ...prev,
+            ...w,
+            code,
+            unlocked:
+              (code ? codeEnabledByCode.get(code.toUpperCase()) : undefined) ??
+              codeEnabledByEmail.get(w.contact.toLowerCase()) ??
+              w.unlocked,
+          });
+        }
+        setWaitlist(Array.from(mergedWl.values()).sort((a, b) => b.createdAt - a.createdAt));
       } else {
         setWaitlist(serverWl);
+        setCodes(serverCodes);
       }
     } finally {
       setLoading(false);
@@ -454,8 +603,26 @@ export function AdminLaunchTab({
   }, [adminToken, cloudUser]);
 
   useEffect(() => {
-    loadLaunch();
+    void loadLaunch();
   }, [loadLaunch]);
+
+  const markCopied = (key: string) => {
+    setCopiedKey(key);
+    window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1800);
+  };
+
+  const copyText = async (key: string, text: string, toastMsg?: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      markCopied(key);
+      if (toastMsg) showToast(toastMsg);
+    } catch {}
+  };
+
+  const magicLinkFor = (code: string) => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    return `${origin}/?access=${encodeURIComponent(code.toUpperCase())}`;
+  };
 
   const patchLaunch = async (payload: Record<string, unknown>, toastOk: string) => {
     if (busy) return;
@@ -480,6 +647,7 @@ export function AdminLaunchTab({
         }
       }
       if (Array.isArray(data.waitlist) && !cloudUser) setWaitlist(data.waitlist);
+      if (Array.isArray(data.codes) && !cloudUser) setCodes(data.codes);
       showToast(cloudUser ? `${toastOk} (وحُفظ في السحابة الدائمة)` : toastOk);
     } finally {
       setBusy(false);
@@ -499,21 +667,303 @@ export function AdminLaunchTab({
         ...(targetAt ? { targetAt } : {}),
         autoOpenOnZero,
         waitlistEnabled,
+        showWaitlistCount,
         highlights,
         ctaText: ctaText.trim(),
         ctaUrl: ctaUrl.trim(),
+        readinessMode,
+        readinessPercent,
+        readinessLabel: readinessLabel.trim() || 'نسبة الجاهزية',
+        showReadinessBar,
+        showMilestones,
+        readinessItems,
+        accentTheme,
+        tickerText: tickerText.trim(),
+        earlyAccessEnabled,
+        earlyAccessTitle: earlyAccessTitle.trim() || 'عندك كود دخول خاص؟',
+        earlyAccessHint: earlyAccessHint.trim(),
+        vipWelcomeMessage: vipWelcomeMessage.trim(),
+        accessDeniedMessage: accessDeniedMessage.trim(),
+        socials,
       },
       'تم حفظ وتحديث صفحة الافتتاح فوراً.'
     );
   };
 
-  const validWaitlistEmails = Array.from(
-    new Set(
-      waitlist
-        .map((w) => w.contact.trim().toLowerCase())
-        .filter((e) => isValidEmailStr(e))
-    )
+  // Milestones editor helpers
+  const addMilestone = () => {
+    if (readinessItems.length >= 10) {
+      showToast('الحد الأقصى هو 10 مراحل جاهزية.');
+      return;
+    }
+    setReadinessItems((prev) => [
+      ...prev,
+      { id: `ms-${Date.now()}`, label: 'مرحلة جديدة', status: 'active', percent: 50 },
+    ]);
+  };
+
+  const updateMilestone = (id: string, patch: Partial<LaunchReadinessItem>) => {
+    setReadinessItems((prev) =>
+      prev.map((m) => {
+        if (m.id !== id) return m;
+        const next = { ...m, ...patch };
+        if (patch.status === 'done' && patch.percent === undefined) next.percent = 100;
+        if (patch.status === 'todo' && patch.percent === undefined) next.percent = 0;
+        if (patch.status === 'active' && patch.percent === undefined && (m.percent === 0 || m.percent === 100)) {
+          next.percent = 50;
+        }
+        return next;
+      })
+    );
+  };
+
+  const moveMilestone = (idx: number, dir: -1 | 1) => {
+    setReadinessItems((prev) => {
+      const target = idx + dir;
+      if (target < 0 || target >= prev.length) return prev;
+      const copy = [...prev];
+      const [item] = copy.splice(idx, 1);
+      copy.splice(target, 0, item);
+      return copy;
+    });
+  };
+
+  const removeMilestone = (id: string) => {
+    setReadinessItems((prev) => prev.filter((m) => m.id !== id));
+  };
+
+  const computedMilestonesPct = useMemo(
+    () => computeMilestoneReadiness(readinessItems),
+    [readinessItems]
   );
+
+  // Personal Access Codes CRUD
+  const handleCreateCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    try {
+      const hours = Number(newCodeExpireHours);
+      const expiresAt = Number.isFinite(hours) && hours > 0 ? Date.now() + hours * 3_600_000 : null;
+      const res = await fetch('/api/admin/launch/codes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          code: newCodeCustom.trim() || undefined,
+          label: newCodeLabel.trim(),
+          email: newCodeEmail.trim().toLowerCase(),
+          note: newCodeNote.trim(),
+          enabled: true,
+          maxUses: Math.max(1, Math.min(500, Number(newCodeMaxUses) || 1)),
+          expiresAt,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok || !data.item) {
+        showToast(data.message || 'تعذر إنشاء الكود.');
+        return;
+      }
+      if (cloudUser) {
+        await saveCloudLaunchCode(data.item).catch(() => {});
+      }
+      if (Array.isArray(data.codes)) setCodes(data.codes);
+      if (Array.isArray(data.waitlist)) setWaitlist(data.waitlist);
+      setNewCodeCustom('');
+      setNewCodeLabel('');
+      setNewCodeEmail('');
+      setNewCodeMaxUses(1);
+      setNewCodeExpireHours('');
+      setNewCodeNote('');
+      showToast(`تم إنشاء وتفعيل الكود ${data.item.code} بنجاح!`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePatchCode = async (
+    code: string,
+    patch: Record<string, unknown>,
+    toastOk: string
+  ) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/admin/launch/codes/${encodeURIComponent(code)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        showToast(data.message || 'تعذر تحديث الكود.');
+        return;
+      }
+      if (cloudUser && data.item) {
+        await saveCloudLaunchCode(data.item).catch(() => {});
+      }
+      if (Array.isArray(data.codes)) setCodes(data.codes);
+      if (Array.isArray(data.waitlist)) setWaitlist(data.waitlist);
+      showToast(toastOk);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteCode = async (code: string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/admin/launch/codes/${encodeURIComponent(code)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      const data = await res.json();
+      if (cloudUser) {
+        await deleteCloudLaunchCode(code).catch(() => {});
+      }
+      if (res.ok && data.ok) {
+        setCodes((prev) => prev.filter((c) => c.code.toUpperCase() !== code.toUpperCase()));
+        setWaitlist((prev) =>
+          prev.map((w) =>
+            w.code?.toUpperCase() === code.toUpperCase() ? { ...w, unlocked: false } : w
+          )
+        );
+        showToast(`تم حذف الكود ${code} وإيقاف دخوله.`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleWaitlistAccess = async (entry: LaunchWaitlistEntry) => {
+    if (busy) return;
+    const existingCode = entry.code
+      ? codes.find((c) => c.code.toUpperCase() === entry.code!.toUpperCase())
+      : codes.find((c) => c.email && c.email.toLowerCase() === entry.contact.toLowerCase());
+
+    if (existingCode) {
+      await handlePatchCode(
+        existingCode.code,
+        { enabled: !existingCode.enabled },
+        !existingCode.enabled
+          ? `تم فتح الموقع لـ ${entry.note || entry.contact} بالكود ${existingCode.code}!`
+          : `تم إغلاق الدخول عن ${entry.note || entry.contact}.`
+      );
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const res = await fetch('/api/admin/launch/codes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          code: entry.code || undefined,
+          label: entry.note || entry.contact.split('@')[0],
+          email: entry.contact.toLowerCase(),
+          note: 'تفعيل دخول من قائمة الانتظار',
+          enabled: true,
+          maxUses: 1,
+          waitlistId: entry.id,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok || !data.item) {
+        showToast(data.message || 'تعذر تفعيل الدخول.');
+        return;
+      }
+      if (cloudUser) {
+        await saveCloudLaunchCode(data.item).catch(() => {});
+      }
+      if (Array.isArray(data.codes)) setCodes(data.codes);
+      if (Array.isArray(data.waitlist)) setWaitlist(data.waitlist);
+      showToast(`تم فتح الموقع لـ ${entry.contact} بالكود ${data.item.code}!`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSendPersonalInviteEmail = async (email: string, code: string, label?: string) => {
+    if (busy || !isValidEmailStr(email)) {
+      showToast('هذا المسجل لا يملك بريداً إلكترونياً صالحاً للإرسال.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch('/api/admin/launch/invite-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          to: email.trim().toLowerCase(),
+          code,
+          label: label || '',
+          origin: typeof window !== 'undefined' ? window.location.origin : '',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        showToast(data.message || 'تعذر إرسال الدعوة البريدية.');
+        return;
+      }
+      showToast(`تم إرسال الدعوة الخاصة بالكود ${code} إلى ${email}!`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const validWaitlistEmails = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          waitlist
+            .map((w) => w.contact.trim().toLowerCase())
+            .filter((e) => isValidEmailStr(e))
+        )
+      ),
+    [waitlist]
+  );
+
+  const filteredWaitlist = useMemo(() => {
+    const q = wlSearch.trim().toLowerCase();
+    return waitlist.filter((w) => {
+      if (wlFilter === 'valid' && !isValidEmailStr(w.contact)) return false;
+      if (wlFilter === 'unlocked' && !w.unlocked) return false;
+      if (wlFilter === 'waiting' && w.unlocked) return false;
+      if (!q) return true;
+      return (
+        w.contact.toLowerCase().includes(q) ||
+        (w.note || '').toLowerCase().includes(q) ||
+        (w.code || '').toLowerCase().includes(q)
+      );
+    });
+  }, [waitlist, wlFilter, wlSearch]);
+
+  const handleExportCsv = () => {
+    if (waitlist.length === 0) return;
+    const esc = (v: string | number | boolean | undefined) =>
+      `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = [
+      ['Position', 'Email', 'Name/Note', 'PersonalCode', 'Unlocked', 'CreatedAt'].join(','),
+      ...waitlist.map((w) =>
+        [
+          esc(w.position ?? ''),
+          esc(w.contact),
+          esc(w.note),
+          esc(w.code ?? ''),
+          esc(w.unlocked ? 'YES' : 'NO'),
+          esc(new Date(w.createdAt).toISOString()),
+        ].join(',')
+      ),
+    ];
+    const blob = new Blob(['\uFEFF' + rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `fadfad-waitlist-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('تم تصدير القائمة كملف CSV.');
+  };
 
   const handleTestEmail = async () => {
     if (testingEmail) return;
@@ -635,19 +1085,19 @@ export function AdminLaunchTab({
     }
   };
 
-  const handleCopyWaitlist = async () => {
-    const lines = waitlist.map((w) => (w.note ? `${w.contact} — ${w.note}` : w.contact)).join('\n');
-    if (!lines) return;
-    try {
-      await navigator.clipboard.writeText(lines);
-      setCopiedWaitlist(true);
-      window.setTimeout(() => setCopiedWaitlist(false), 1800);
-    } catch {}
-  };
+  const isSandboxSender = Boolean(
+    emailStatus?.configured && emailStatus.from.toLowerCase().includes('onboarding@resend.dev')
+  );
+  const activeCodesCount = codes.filter((c) => c.enabled).length;
 
   return (
     <div className="space-y-5">
-      <CloudSyncCard onSynced={setCloudUser} showToast={showToast} />
+      <CloudSyncCard
+        adminToken={adminToken}
+        onSynced={setCloudUser}
+        onFullSyncDone={() => void loadLaunch()}
+        showToast={showToast}
+      />
 
       {/* Master Switch Bar */}
       <div
@@ -666,12 +1116,12 @@ export function AdminLaunchTab({
             />
             <h3 className="text-base font-extrabold">
               {config?.enabled
-                ? 'صفحة الافتتاح والعد التنازلي مفعّلة للزوار الآن'
+                ? 'صفحة الافتتاح مفعّلة للزوار الآن'
                 : 'صفحة الافتتاح متوقفة (الموقع مفتوح طبيعياً)'}
             </h3>
           </div>
           <p className="text-xs text-[#64748b] dark:text-[#9aa7c2]">
-            عند التفعيل تظهر شاشة عد تنازلي فاخرة للزوار فقط، بينما يبقى المالك والمشرفون داخل الموقع بشكل طبيعي.
+            تحكّم بالجاهزية، مراحل التجهيز، الثيم، وافتح الموقع لأشخاص محددين عبر كود خاص لكل شخص.
           </p>
         </div>
 
@@ -704,7 +1154,7 @@ export function AdminLaunchTab({
               className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl border border-[#4353e5]/40 bg-white dark:bg-[#0a0f1d] text-[#3340b8] dark:text-[#a5b4fc] text-xs font-bold cursor-pointer"
             >
               <Eye className="w-4 h-4" />
-              <span>معاينة الشاشة</span>
+              <span>معاينة</span>
             </button>
           )}
 
@@ -719,358 +1169,1074 @@ export function AdminLaunchTab({
         </div>
       </div>
 
-      {/* Config Form */}
-      <form
-        onSubmit={handleSaveForm}
-        className="rounded-2xl border border-[#dde3ee] dark:border-[#1e2a42] bg-white dark:bg-[#111829] p-5 space-y-4 text-xs"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#dde3ee] dark:border-[#1e2a42] pb-3">
-          <h4 className="text-sm font-extrabold">إعدادات العد التنازلي والمحتوى</h4>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {[
-              { label: '+1 ساعة', h: 1 },
-              { label: '+6 ساعات', h: 6 },
-              { label: '+24 ساعة', h: 24 },
-              { label: '+3 أيام', h: 72 },
-            ].map((p) => (
-              <button
-                key={p.h}
-                type="button"
-                onClick={() => handleQuickPreset(p.h)}
-                className="px-2.5 py-1 rounded-lg border border-[#dde3ee] dark:border-[#1e2a42] bg-[#f5f7fc] dark:bg-[#0a0f1d] font-bold hover:border-[#4353e5] cursor-pointer"
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-        </div>
+      {/* Sub-navigation Tabs */}
+      <div className="flex flex-wrap gap-2">
+        {[
+          { id: 'design' as const, label: 'الجاهزية والتصميم', icon: Sliders },
+          { id: 'codes' as const, label: `أكواد الدخول الخاص (${activeCodesCount}/${codes.length})`, icon: KeyRound },
+          { id: 'waitlist' as const, label: `قائمة الانتظار (${waitlist.length})`, icon: Users },
+          { id: 'email' as const, label: 'إيميلات Resend', icon: Mail },
+        ].map((t) => {
+          const Icon = t.icon;
+          const active = subTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setSubTab(t.id)}
+              className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                active
+                  ? 'border-[#4353e5] bg-[#4353e5] text-white'
+                  : 'border-[#dde3ee] dark:border-[#1e2a42] bg-white dark:bg-[#111829] text-[#334155] dark:text-[#cbd5e1] hover:border-[#4353e5]/50'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{t.label}</span>
+            </button>
+          );
+        })}
+      </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <label className="space-y-1">
-            <span className="font-semibold block">شارة أعلى العنوان</span>
-            <input
-              type="text"
-              maxLength={50}
-              value={badgeText}
-              onChange={(e) => setBadgeText(e.target.value)}
-              placeholder="الافتتاح الكبير قريباً"
-              className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
-            />
-          </label>
-          <label className="md:col-span-2 space-y-1">
-            <span className="font-semibold block">العنوان الرئيسي</span>
-            <input
-              type="text"
-              maxLength={120}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="فضفض يستعد للانطلاق بحلّة جديدة"
-              className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
-            />
-          </label>
-          <label className="md:col-span-3 space-y-1">
-            <span className="font-semibold block">الوصف التشويقي</span>
-            <textarea
-              rows={2}
-              maxLength={320}
-              value={subtitle}
-              onChange={(e) => setSubtitle(e.target.value)}
-              placeholder="نجهّز لكم مساحة عراقية أسرع وأكثر هدوءاً وحماية..."
-              className="w-full px-3 py-2 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] resize-none"
-            />
-          </label>
-          <label className="md:col-span-2 space-y-1">
-            <span className="font-semibold block">موعد الافتتاح (بتوقيت جهازك)</span>
-            <input
-              type="datetime-local"
-              value={targetInput}
-              onChange={(e) => setTargetInput(e.target.value)}
-              className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
-            />
-          </label>
-          <div className="flex flex-col justify-end gap-2 pb-1">
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={autoOpenOnZero}
-                onChange={(e) => setAutoOpenOnZero(e.target.checked)}
-                className="w-4 h-4 accent-[#4353e5]"
-              />
-              <span className="font-semibold">فتح الموقع تلقائياً عند الصفر</span>
-            </label>
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={waitlistEnabled}
-                onChange={(e) => setWaitlistEnabled(e.target.checked)}
-                className="w-4 h-4 accent-[#4353e5]"
-              />
-              <span className="font-semibold">إظهار نموذج «ذكّرني عند الافتتاح»</span>
-            </label>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-[#dde3ee] dark:border-[#1e2a42]">
-          <label className="space-y-1">
-            <span className="font-semibold block">بطاقة تشويقية 1</span>
-            <input
-              type="text"
-              maxLength={120}
-              value={h1}
-              onChange={(e) => setH1(e.target.value)}
-              placeholder="درع حماية وخصوصية أشد ذكاءً"
-              className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="font-semibold block">بطاقة تشويقية 2</span>
-            <input
-              type="text"
-              maxLength={120}
-              value={h2}
-              onChange={(e) => setH2(e.target.value)}
-              placeholder="مطابقة أسرع بين المتحدث والمستمع"
-              className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="font-semibold block">بطاقة تشويقية 3</span>
-            <input
-              type="text"
-              maxLength={120}
-              value={h3}
-              onChange={(e) => setH3(e.target.value)}
-              placeholder="مفاجآت وأدوات AI جديدة"
-              className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
-            />
-          </label>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-[#dde3ee] dark:border-[#1e2a42]">
-          <label className="space-y-1">
-            <span className="font-semibold block">نص زر خارجي (اختياري)</span>
-            <input
-              type="text"
-              maxLength={50}
-              value={ctaText}
-              onChange={(e) => setCtaText(e.target.value)}
-              placeholder="تابعنا على تيليجرام"
-              className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
-            />
-          </label>
-          <label className="md:col-span-2 space-y-1">
-            <span className="font-semibold block">رابط الزر (https://)</span>
-            <input
-              type="text"
-              dir="ltr"
-              value={ctaUrl}
-              onChange={(e) => setCtaUrl(e.target.value)}
-              placeholder="https://t.me/yourchannel"
-              className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] font-mono"
-            />
-          </label>
-        </div>
-
-        <button
-          type="submit"
-          disabled={busy}
-          className="h-10 px-5 rounded-xl bg-[#4353e5] hover:bg-[#3340b8] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+      {/* SUBTAB 1: Readiness, Theme, Milestones & Content */}
+      {subTab === 'design' && (
+        <form
+          onSubmit={handleSaveForm}
+          className="rounded-2xl border border-[#dde3ee] dark:border-[#1e2a42] bg-white dark:bg-[#111829] p-5 space-y-5 text-xs"
         >
-          {busy ? 'جاري الحفظ...' : 'حفظ إعدادات الافتتاح'}
-        </button>
-      </form>
-
-      {/* Waitlist Viewer */}
-      <div className="rounded-2xl border border-[#dde3ee] dark:border-[#1e2a42] bg-white dark:bg-[#111829] p-5 space-y-3 text-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-[#0f8b76] dark:text-[#2dd4bf]" />
-            <h4 className="text-sm font-extrabold">
-              قائمة المهتمين بالافتتاح ({waitlist.length}) — بريد صالح للإرسال: {validWaitlistEmails.length}
-            </h4>
-          </div>
-          {waitlist.length > 0 && (
+          {/* Theme & Ticker */}
+          <div className="space-y-3 border-b border-[#dde3ee] dark:border-[#1e2a42] pb-4">
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleCopyWaitlist}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#dde3ee] dark:border-[#1e2a42] font-bold cursor-pointer"
-              >
-                {copiedWaitlist ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedWaitlist ? 'تم النسخ' : 'نسخ الكل'}</span>
-              </button>
-              {confirmClear ? (
-                <div className="inline-flex items-center gap-1">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={handleClearWaitlist}
-                    className="px-2.5 py-1.5 rounded-lg bg-red-600 text-white font-bold cursor-pointer"
-                  >
-                    تأكيد المسح
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmClear(false)}
-                    className="px-2 py-1.5 rounded-lg border border-[#dde3ee] dark:border-[#1e2a42] cursor-pointer"
-                  >
-                    إلغاء
-                  </button>
+              <Palette className="w-4 h-4 text-[#4353e5] dark:text-[#818cf8]" />
+              <h4 className="text-sm font-extrabold">المظهر والهوية</h4>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {LAUNCH_THEME_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setAccentTheme(opt.id)}
+                  className={`inline-flex items-center gap-2 h-9 px-3 rounded-xl border font-bold cursor-pointer ${
+                    accentTheme === opt.id
+                      ? 'border-[#4353e5] bg-[#eef1ff] dark:bg-[#141c38] text-[#0f172a] dark:text-white'
+                      : 'border-[#dde3ee] dark:border-[#1e2a42] bg-[#f5f7fc] dark:bg-[#0a0f1d]'
+                  }`}
+                >
+                  <span className={`w-3 h-3 rounded-full ${opt.dot}`} />
+                  <span>{opt.label}</span>
+                </button>
+              ))}
+            </div>
+            <label className="block space-y-1">
+              <span className="font-semibold block">شريط تنبيه علوي اختياري (Ticker)</span>
+              <input
+                type="text"
+                maxLength={140}
+                value={tickerText}
+                onChange={(e) => setTickerText(e.target.value)}
+                placeholder="مثال: النسخة التجريبية مفتوحة الآن لحاملي الأكواد الخاصة!"
+                className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
+              />
+            </label>
+          </div>
+
+          {/* Readiness Controller */}
+          <div className="space-y-3 border-b border-[#dde3ee] dark:border-[#1e2a42] pb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sliders className="w-4 h-4 text-[#0f8b76] dark:text-[#2dd4bf]" />
+                <h4 className="text-sm font-extrabold">التحكم الكامل في نسبة الجاهزية</h4>
+              </div>
+              <div className="flex items-center gap-3">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={showReadinessBar}
+                    onChange={(e) => setShowReadinessBar(e.target.checked)}
+                    className="w-4 h-4 accent-[#4353e5]"
+                  />
+                  <span>إظهار الشريط</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={showMilestones}
+                    onChange={(e) => setShowMilestones(e.target.checked)}
+                    className="w-4 h-4 accent-[#4353e5]"
+                  />
+                  <span>إظهار المراحل</span>
+                </label>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {[
+                { id: 'manual' as const, label: 'نسبة يدوية (منزلقة 0–100%)' },
+                { id: 'milestones' as const, label: `تلقائي من المراحل (${computedMilestonesPct}%)` },
+                { id: 'time' as const, label: 'تلقائي من العد التنازلي' },
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setReadinessMode(m.id)}
+                  className={`h-9 px-3 rounded-xl border font-bold cursor-pointer ${
+                    readinessMode === m.id
+                      ? 'border-[#0f8b76] bg-[#0f8b76]/12 text-[#0b6959] dark:text-[#5eead4]'
+                      : 'border-[#dde3ee] dark:border-[#1e2a42] bg-[#f5f7fc] dark:bg-[#0a0f1d]'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+              <label className="space-y-1">
+                <span className="font-semibold block">عنوان شريط الجاهزية</span>
+                <input
+                  type="text"
+                  maxLength={40}
+                  value={readinessLabel}
+                  onChange={(e) => setReadinessLabel(e.target.value)}
+                  placeholder="نسبة الجاهزية"
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
+                />
+              </label>
+              {readinessMode === 'manual' && (
+                <div className="md:col-span-2 space-y-1.5">
+                  <div className="flex items-center justify-between font-bold">
+                    <span>نسبة الجاهزية اليدوية</span>
+                    <span className="font-mono text-sm text-[#4353e5] dark:text-[#a5b4fc]">
+                      {readinessPercent}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={readinessPercent}
+                    onChange={(e) => setReadinessPercent(Number(e.target.value))}
+                    className="w-full accent-[#4353e5] cursor-pointer"
+                  />
                 </div>
-              ) : (
+              )}
+            </div>
+
+            {/* Milestones Checklist Editor */}
+            <div className="space-y-2 pt-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold">مراحل التجهيز ({readinessItems.length}/10)</span>
                 <button
                   type="button"
-                  onClick={() => setConfirmClear(true)}
-                  className="px-2.5 py-1.5 rounded-lg border border-red-300/60 dark:border-red-900/60 text-red-600 dark:text-red-400 font-bold cursor-pointer"
+                  onClick={addMilestone}
+                  className="inline-flex items-center gap-1 h-8 px-3 rounded-lg border border-[#4353e5]/40 text-[#3340b8] dark:text-[#a5b4fc] font-bold cursor-pointer"
                 >
-                  مسح القائمة
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>إضافة مرحلة</span>
                 </button>
+              </div>
+              {readinessItems.length === 0 ? (
+                <p className="text-[#64748b] dark:text-[#9aa7c2] text-[11px] py-2">
+                  لا توجد مراحل بعد — أضف مرحلة ليتم عرضها وحساب الجاهزية منها.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {readinessItems.map((m, idx) => (
+                    <div
+                      key={m.id}
+                      className="rounded-xl border border-[#dde3ee] dark:border-[#1e2a42] bg-[#f5f7fc] dark:bg-[#0a0f1d] p-2.5 flex flex-col sm:flex-row sm:items-center gap-2"
+                    >
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={m.label}
+                        onChange={(e) => updateMilestone(m.id, { label: e.target.value })}
+                        className="flex-1 h-8 px-2.5 rounded-lg bg-white dark:bg-[#111829] border border-[#dde3ee] dark:border-[#1e2a42] font-semibold"
+                      />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <select
+                          value={m.status}
+                          onChange={(e) =>
+                            updateMilestone(m.id, {
+                              status: e.target.value as LaunchReadinessStatus,
+                            })
+                          }
+                          className="h-8 px-2 rounded-lg bg-white dark:bg-[#111829] border border-[#dde3ee] dark:border-[#1e2a42] font-bold"
+                        >
+                          <option value="done">مكتمل</option>
+                          <option value="active">قيد التنفيذ</option>
+                          <option value="todo">قريباً</option>
+                        </select>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={m.percent}
+                          onChange={(e) =>
+                            updateMilestone(m.id, {
+                              percent: Math.min(100, Math.max(0, Number(e.target.value) || 0)),
+                            })
+                          }
+                          className="w-16 h-8 px-2 rounded-lg bg-white dark:bg-[#111829] border border-[#dde3ee] dark:border-[#1e2a42] font-mono font-bold text-center"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => moveMilestone(idx, -1)}
+                          aria-label="تحريك لأعلى"
+                          className="p-1.5 rounded-lg border border-[#dde3ee] dark:border-[#1e2a42] cursor-pointer"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveMilestone(idx, 1)}
+                          aria-label="تحريك لأسفل"
+                          className="p-1.5 rounded-lg border border-[#dde3ee] dark:border-[#1e2a42] cursor-pointer"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeMilestone(m.id)}
+                          aria-label="حذف المرحلة"
+                          className="p-1.5 rounded-lg border border-red-300/60 text-red-600 dark:text-red-400 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               )}
+            </div>
+          </div>
+
+          {/* Countdown & Text */}
+          <div className="space-y-3 border-b border-[#dde3ee] dark:border-[#1e2a42] pb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-sm font-extrabold">العد التنازلي والنصوص</h4>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { label: '+1 ساعة', h: 1 },
+                  { label: '+6 ساعات', h: 6 },
+                  { label: '+24 ساعة', h: 24 },
+                  { label: '+3 أيام', h: 72 },
+                ].map((p) => (
+                  <button
+                    key={p.h}
+                    type="button"
+                    onClick={() => handleQuickPreset(p.h)}
+                    className="px-2.5 py-1 rounded-lg border border-[#dde3ee] dark:border-[#1e2a42] bg-[#f5f7fc] dark:bg-[#0a0f1d] font-bold hover:border-[#4353e5] cursor-pointer"
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <label className="space-y-1">
+                <span className="font-semibold block">شارة أعلى العنوان</span>
+                <input
+                  type="text"
+                  maxLength={50}
+                  value={badgeText}
+                  onChange={(e) => setBadgeText(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
+                />
+              </label>
+              <label className="md:col-span-2 space-y-1">
+                <span className="font-semibold block">العنوان الرئيسي</span>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
+                />
+              </label>
+              <label className="md:col-span-3 space-y-1">
+                <span className="font-semibold block">الوصف التشويقي</span>
+                <textarea
+                  rows={2}
+                  maxLength={320}
+                  value={subtitle}
+                  onChange={(e) => setSubtitle(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] resize-none"
+                />
+              </label>
+              <label className="md:col-span-2 space-y-1">
+                <span className="font-semibold block">موعد الافتتاح (بتوقيت جهازك)</span>
+                <input
+                  type="datetime-local"
+                  value={targetInput}
+                  onChange={(e) => setTargetInput(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
+                />
+              </label>
+              <div className="flex flex-col justify-end gap-2 pb-1">
+                <label className="inline-flex items-center gap-2 cursor-pointer font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={autoOpenOnZero}
+                    onChange={(e) => setAutoOpenOnZero(e.target.checked)}
+                    className="w-4 h-4 accent-[#4353e5]"
+                  />
+                  <span>فتح تلقائي عند الصفر</span>
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={waitlistEnabled}
+                    onChange={(e) => setWaitlistEnabled(e.target.checked)}
+                    className="w-4 h-4 accent-[#4353e5]"
+                  />
+                  <span>نموذج التسجيل وإصدار الكود</span>
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={showWaitlistCount}
+                    onChange={(e) => setShowWaitlistCount(e.target.checked)}
+                    className="w-4 h-4 accent-[#4353e5]"
+                  />
+                  <span>إظهار عداد المنتظرين</span>
+                </label>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2">
+              <label className="space-y-1">
+                <span className="font-semibold block">بطاقة تشويقية 1</span>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={h1}
+                  onChange={(e) => setH1(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold block">بطاقة تشويقية 2</span>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={h2}
+                  onChange={(e) => setH2(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold block">بطاقة تشويقية 3</span>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={h3}
+                  onChange={(e) => setH3(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* Early Access Gate Texts */}
+          <div className="space-y-3 border-b border-[#dde3ee] dark:border-[#1e2a42] pb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-sm font-extrabold">إعدادات بوابة الدخول بالكود الخاص</h4>
+              <label className="inline-flex items-center gap-2 cursor-pointer font-bold">
+                <input
+                  type="checkbox"
+                  checked={earlyAccessEnabled}
+                  onChange={(e) => setEarlyAccessEnabled(e.target.checked)}
+                  className="w-4 h-4 accent-[#4353e5]"
+                />
+                <span>السماح بالدخول المبكر بالأكواد</span>
+              </label>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <label className="space-y-1">
+                <span className="font-semibold block">عنوان نافذة الكود الخاص</span>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={earlyAccessTitle}
+                  onChange={(e) => setEarlyAccessTitle(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold block">تلميح أسفل العنوان</span>
+                <input
+                  type="text"
+                  maxLength={140}
+                  value={earlyAccessHint}
+                  onChange={(e) => setEarlyAccessHint(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold block">رسالة الترحيب بعد فتح الموقع بالكود</span>
+                <input
+                  type="text"
+                  maxLength={180}
+                  value={vipWelcomeMessage}
+                  onChange={(e) => setVipWelcomeMessage(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold block">رسالة رفض الكود غير الصالح/الموقوف</span>
+                <input
+                  type="text"
+                  maxLength={180}
+                  value={accessDeniedMessage}
+                  onChange={(e) => setAccessDeniedMessage(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* CTA & Social Links */}
+          <div className="space-y-3">
+            <h4 className="text-sm font-extrabold">زر خارجي وروابط التواصل (اختياري)</h4>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <label className="space-y-1">
+                <span className="font-semibold block">نص الزر الخارجي</span>
+                <input
+                  type="text"
+                  maxLength={50}
+                  value={ctaText}
+                  onChange={(e) => setCtaText(e.target.value)}
+                  placeholder="تابعنا على تيليجرام"
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
+                />
+              </label>
+              <label className="md:col-span-2 space-y-1">
+                <span className="font-semibold block">رابط الزر</span>
+                <input
+                  type="url"
+                  dir="ltr"
+                  value={ctaUrl}
+                  onChange={(e) => setCtaUrl(e.target.value)}
+                  placeholder="https://t.me/yourchannel"
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] font-mono"
+                />
+              </label>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {(
+                [
+                  { k: 'telegram', label: 'تيليجرام', ph: 'https://t.me/...' },
+                  { k: 'whatsapp', label: 'واتساب', ph: 'https://wa.me/...' },
+                  { k: 'instagram', label: 'إنستغرام', ph: 'https://instagram.com/...' },
+                  { k: 'x', label: 'X / تويتر', ph: 'https://x.com/...' },
+                  { k: 'tiktok', label: 'تيك توك', ph: 'https://tiktok.com/@...' },
+                ] as const
+              ).map((item) => (
+                <label key={item.k} className="space-y-1">
+                  <span className="font-semibold block">{item.label}</span>
+                  <input
+                    type="url"
+                    dir="ltr"
+                    value={socials[item.k]}
+                    onChange={(e) =>
+                      setSocials((prev) => ({ ...prev, [item.k]: e.target.value }))
+                    }
+                    placeholder={item.ph}
+                    className="w-full h-8 px-2.5 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] font-mono"
+                  />
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={busy}
+            className="h-10 px-6 rounded-xl bg-[#4353e5] hover:bg-[#3340b8] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+          >
+            {busy ? 'جاري الحفظ...' : 'حفظ كل إعدادات الافتتاح والجاهزية'}
+          </button>
+        </form>
+      )}
+
+      {/* SUBTAB 2: Personal Early-Access Codes (Unlock site for 1 person!) */}
+      {subTab === 'codes' && (
+        <div className="space-y-4 text-xs">
+          <form
+            onSubmit={handleCreateCode}
+            className="rounded-2xl border border-[#dde3ee] dark:border-[#1e2a42] bg-white dark:bg-[#111829] p-5 space-y-3"
+          >
+            <div className="flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-[#4353e5] dark:text-[#818cf8]" />
+              <h4 className="text-sm font-extrabold">إنشاء كود دخول خاص (لفتح الموقع لشخص محدد)</h4>
+            </div>
+            <p className="text-[11px] text-[#64748b] dark:text-[#9aa7c2]">
+              أعطِ هذا الكود أو الرابط السحري لصديق واحد حتى يفتح له الموقع كاملاً بينما يبقى مقفولاً على باقي الزوار.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              <label className="space-y-1">
+                <span className="font-semibold block">اسم الشخص (لتمييزه)</span>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={newCodeLabel}
+                  onChange={(e) => setNewCodeLabel(e.target.value)}
+                  placeholder="مثال: أحمد VIP"
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold block">الكود (اتركه فارغاً لتوليد عشوائي)</span>
+                <input
+                  type="text"
+                  dir="ltr"
+                  maxLength={24}
+                  value={newCodeCustom}
+                  onChange={(e) => setNewCodeCustom(e.target.value.toUpperCase())}
+                  placeholder="FDFD-VIP1"
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] font-mono uppercase"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold block">البريد (اختياري لربطه بالانتظار)</span>
+                <input
+                  type="email"
+                  dir="ltr"
+                  maxLength={120}
+                  value={newCodeEmail}
+                  onChange={(e) => setNewCodeEmail(e.target.value)}
+                  placeholder="name@gmail.com"
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] font-mono"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold block">عدد المستخدمين المسموح</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={newCodeMaxUses}
+                  onChange={(e) => setNewCodeMaxUses(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] font-mono"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold block">ينتهي بعد (ساعات — فارغ = مفتوح)</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={8760}
+                  value={newCodeExpireHours}
+                  onChange={(e) => setNewCodeExpireHours(e.target.value)}
+                  placeholder="24"
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] font-mono"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold block">ملاحظة إدارية (اختياري)</span>
+                <input
+                  type="text"
+                  maxLength={160}
+                  value={newCodeNote}
+                  onChange={(e) => setNewCodeNote(e.target.value)}
+                  placeholder="صديق / تجربة أولى"
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
+                />
+              </label>
+            </div>
+            <button
+              type="submit"
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-[#4353e5] hover:bg-[#3340b8] text-white font-bold cursor-pointer disabled:opacity-50"
+            >
+              <Plus className="w-4 h-4" />
+              <span>إنشاء وتفعيل كود فوري</span>
+            </button>
+          </form>
+
+          <div className="rounded-2xl border border-[#dde3ee] dark:border-[#1e2a42] bg-white dark:bg-[#111829] p-5 space-y-3">
+            <h4 className="text-sm font-extrabold">
+              الأكواد المُصدرة ({codes.length}) — المفعّلة حالياً: {activeCodesCount}
+            </h4>
+            {codes.length === 0 ? (
+              <p className="text-[#64748b] dark:text-[#9aa7c2] text-center py-4">
+                لا توجد أكواد بعد. أنشئ كوداً بالأعلى أو عندما يسجّل زائر في صفحة الافتتاح سيصدر له كود تلقائياً.
+              </p>
+            ) : (
+              <div className="space-y-2.5 max-h-[420px] overflow-y-auto">
+                {codes.map((c) => {
+                  const expired = Boolean(c.expiresAt && Date.now() > c.expiresAt);
+                  const exhausted = c.usesCount >= c.maxUses;
+                  return (
+                    <div
+                      key={c.code}
+                      className={`rounded-xl border p-3.5 flex flex-col gap-2.5 ${
+                        c.enabled && !expired
+                          ? 'border-emerald-400/45 bg-emerald-50/40 dark:bg-emerald-950/15'
+                          : 'border-[#dde3ee] dark:border-[#1e2a42] bg-[#f5f7fc] dark:bg-[#0a0f1d]'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-sm font-extrabold tracking-wider" dir="ltr">
+                            {c.code}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                              c.enabled && !expired
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                : expired
+                                ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                : 'bg-slate-500/15 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {c.enabled && !expired
+                              ? 'مفعّل'
+                              : expired
+                              ? 'منتهي'
+                              : 'موقوف'}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-white/80 dark:bg-[#111829] border border-[#dde3ee] dark:border-[#1e2a42] font-mono text-[10px] font-bold">
+                            الاستخدام: {c.usesCount}/{c.maxUses}
+                            {exhausted ? ' (مكتمل)' : ''}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              handlePatchCode(
+                                c.code,
+                                { enabled: !c.enabled },
+                                !c.enabled
+                                  ? `تم تفعيل الكود ${c.code} لفتح الموقع.`
+                                  : `تم إيقاف الكود ${c.code} وطرد أي جلسة نشطة به.`
+                              )
+                            }
+                            className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-lg font-bold cursor-pointer ${
+                              c.enabled
+                                ? 'border border-amber-400/60 text-amber-800 dark:text-amber-300 bg-white dark:bg-[#111829]'
+                                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                            }`}
+                          >
+                            {c.enabled ? <Lock className="w-3.5 h-3.5" /> : <LockOpen className="w-3.5 h-3.5" />}
+                            <span>{c.enabled ? 'إيقاف' : 'تفعيل'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => copyText(`c-${c.code}`, c.code, `تم نسخ الكود ${c.code}`)}
+                            className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#dde3ee] dark:border-[#1e2a42] bg-white dark:bg-[#111829] font-bold cursor-pointer"
+                          >
+                            {copiedKey === `c-${c.code}` ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                            <span>الكود</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              copyText(
+                                `l-${c.code}`,
+                                magicLinkFor(c.code),
+                                'تم نسخ الرابط السحري — أرسله للشخص وسيُفتح له الموقع مباشرة!'
+                              )
+                            }
+                            className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#4353e5]/40 text-[#3340b8] dark:text-[#a5b4fc] bg-white dark:bg-[#111829] font-bold cursor-pointer"
+                          >
+                            {copiedKey === `l-${c.code}` ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Link2 className="w-3.5 h-3.5" />}
+                            <span>رابط مباشر</span>
+                          </button>
+                          {c.email && isValidEmailStr(c.email) && (
+                            <button
+                              type="button"
+                              disabled={busy || !emailStatus?.configured}
+                              onClick={() => handleSendPersonalInviteEmail(c.email, c.code, c.label)}
+                              className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-sky-400/50 text-sky-700 dark:text-sky-300 bg-white dark:bg-[#111829] font-bold cursor-pointer disabled:opacity-45"
+                            >
+                              <Mail className="w-3.5 h-3.5" />
+                              <span>إرسال</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              handlePatchCode(
+                                c.code,
+                                { resetUses: true, bumpTokenVersion: true },
+                                `تم تصفير استخدام الكود ${c.code} وإبطال الجلسات القديمة.`
+                              )
+                            }
+                            title="تصفير العداد وطرد الجلسة القديمة"
+                            className="p-1.5 rounded-lg border border-[#dde3ee] dark:border-[#1e2a42] bg-white dark:bg-[#111829] cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleDeleteCode(c.code)}
+                            aria-label="حذف الكود"
+                            className="p-1.5 rounded-lg border border-red-300/60 text-red-600 dark:text-red-400 bg-white dark:bg-[#111829] cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      {(c.label || c.email || c.note) && (
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[#64748b] dark:text-[#9aa7c2]">
+                          {c.label && <span className="font-bold text-[#1e293b] dark:text-[#e2e8f0]">{c.label}</span>}
+                          {c.email && <span className="font-mono" dir="ltr">{c.email}</span>}
+                          {c.note && <span>{c.note}</span>}
+                          {c.expiresAt && (
+                            <span>ينتهي: {new Date(c.expiresAt).toLocaleString('ar-IQ')}</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* SUBTAB 3: Waitlist CRM */}
+      {subTab === 'waitlist' && (
+        <div className="rounded-2xl border border-[#dde3ee] dark:border-[#1e2a42] bg-white dark:bg-[#111829] p-5 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#0f8b76] dark:text-[#2dd4bf]" />
+              <h4 className="text-sm font-extrabold">
+                قائمة الانتظار ({waitlist.length}) — بريد صالح: {validWaitlistEmails.length}
+              </h4>
+            </div>
+            {waitlist.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyText(
+                      'wl-all',
+                      validWaitlistEmails.join('\n'),
+                      `تم نسخ ${validWaitlistEmails.length} بريد صالح.`
+                    )
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#dde3ee] dark:border-[#1e2a42] font-bold cursor-pointer"
+                >
+                  {copiedKey === 'wl-all' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>نسخ الإيميلات</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#dde3ee] dark:border-[#1e2a42] font-bold cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>CSV</span>
+                </button>
+                {confirmClear ? (
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleClearWaitlist}
+                      className="px-2.5 py-1.5 rounded-lg bg-red-600 text-white font-bold cursor-pointer"
+                    >
+                      تأكيد المسح
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClear(false)}
+                      className="px-2 py-1.5 rounded-lg border border-[#dde3ee] dark:border-[#1e2a42] cursor-pointer"
+                    >
+                      إلغاء
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClear(true)}
+                    className="px-2.5 py-1.5 rounded-lg border border-red-300/60 text-red-600 dark:text-red-400 font-bold cursor-pointer"
+                  >
+                    مسح القائمة
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-2">
+            <div className="relative flex-1">
+              <Search className="w-3.5 h-3.5 text-[#64748b] absolute right-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={wlSearch}
+                onChange={(e) => setWlSearch(e.target.value)}
+                placeholder="ابحث بالإيميل أو الاسم أو الكود..."
+                className="w-full h-9 pr-8 pl-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
+              />
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {[
+                { id: 'all' as const, label: 'الكل' },
+                { id: 'valid' as const, label: 'بريد صالح' },
+                { id: 'unlocked' as const, label: 'مفتوح له' },
+                { id: 'waiting' as const, label: 'بالانتظار' },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setWlFilter(f.id)}
+                  className={`h-9 px-2.5 rounded-lg border font-bold cursor-pointer ${
+                    wlFilter === f.id
+                      ? 'border-[#4353e5] bg-[#4353e5] text-white'
+                      : 'border-[#dde3ee] dark:border-[#1e2a42] bg-[#f5f7fc] dark:bg-[#0a0f1d]'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filteredWaitlist.length === 0 ? (
+            <p className="text-[#64748b] dark:text-[#9aa7c2] py-5 text-center">
+              لا توجد نتائج مطابقة حالياً.
+            </p>
+          ) : (
+            <div className="divide-y divide-[#dde3ee] dark:divide-[#1e2a42] max-h-[420px] overflow-y-auto">
+              {filteredWaitlist.map((w) => {
+                const valid = isValidEmailStr(w.contact);
+                return (
+                  <div
+                    key={w.id}
+                    className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {w.position && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#4353e5]/10 text-[#3340b8] dark:text-[#a5b4fc] font-mono text-[10px] font-bold">
+                            #{w.position}
+                          </span>
+                        )}
+                        <p className="font-mono font-bold truncate" dir="ltr">
+                          {w.contact}
+                        </p>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            valid
+                              ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                              : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                          }`}
+                        >
+                          {valid ? 'بريد صالح' : 'اسم/ليس بريداً'}
+                        </span>
+                        {w.code && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#f1f5f9] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] font-mono text-[10px] font-bold" dir="ltr">
+                            {w.code}
+                          </span>
+                        )}
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            w.unlocked
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-slate-500/12 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {w.unlocked ? 'مفتوح له الدخول' : 'بالانتظار'}
+                        </span>
+                      </div>
+                      {w.note && (
+                        <p className="text-[11px] text-[#64748b] dark:text-[#9aa7c2] truncate">
+                          {w.note}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleToggleWaitlistAccess(w)}
+                        className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-lg font-bold cursor-pointer ${
+                          w.unlocked
+                            ? 'border border-amber-400/60 text-amber-800 dark:text-amber-300'
+                            : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                        }`}
+                      >
+                        {w.unlocked ? <Lock className="w-3.5 h-3.5" /> : <LockOpen className="w-3.5 h-3.5" />}
+                        <span>{w.unlocked ? 'إغلاق دخوله' : 'فتح الموقع له'}</span>
+                      </button>
+                      {w.code && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            copyText(
+                              `wl-${w.id}`,
+                              magicLinkFor(w.code!),
+                              'تم نسخ رابط الفتح المباشر لهذا الشخص!'
+                            )
+                          }
+                          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#4353e5]/40 text-[#3340b8] dark:text-[#a5b4fc] font-bold cursor-pointer"
+                        >
+                          {copiedKey === `wl-${w.id}` ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Link2 className="w-3.5 h-3.5" />}
+                          <span>الرابط</span>
+                        </button>
+                      )}
+                      {w.code && valid && (
+                        <button
+                          type="button"
+                          disabled={busy || !emailStatus?.configured}
+                          onClick={() => handleSendPersonalInviteEmail(w.contact, w.code!, w.note)}
+                          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-sky-400/50 text-sky-700 dark:text-sky-300 font-bold cursor-pointer disabled:opacity-45"
+                        >
+                          <Mail className="w-3.5 h-3.5" />
+                          <span>دعوة</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleDeleteWaitlistEntry(w.id)}
+                        aria-label="حذف المسجل"
+                        className="p-1.5 rounded-lg border border-red-300/50 text-red-600 dark:text-red-400 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
+      )}
 
-        {waitlist.length === 0 ? (
-          <p className="text-[#64748b] dark:text-[#9aa7c2] py-4 text-center">
-            لا يوجد مسجلون بعد. عندما يكتب الزوار بريدهم الإلكتروني في صفحة الافتتاح سيظهرون هنا.
-          </p>
-        ) : (
-          <div className="divide-y divide-[#dde3ee] dark:divide-[#1e2a42] max-h-60 overflow-y-auto">
-            {waitlist.map((w) => {
-              const valid = isValidEmailStr(w.contact);
-              return (
-                <div key={w.id} className="py-2.5 flex items-center justify-between gap-3">
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-mono font-bold truncate" dir="ltr">
-                        {w.contact}
-                      </p>
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                          valid
-                            ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
-                            : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
-                        }`}
-                      >
-                        {valid ? 'بريد صالح' : 'اسم/ليس بريداً'}
-                      </span>
-                    </div>
-                    {w.note && (
-                      <p className="text-[11px] text-[#64748b] dark:text-[#9aa7c2] truncate">
-                        {w.note}
-                      </p>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => handleDeleteWaitlistEntry(w.id)}
-                    aria-label="حذف المسجل"
-                    className="p-1.5 rounded-lg border border-red-300/50 text-red-600 dark:text-red-400 cursor-pointer shrink-0"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+      {/* SUBTAB 4: Real Email Notifications (Resend) */}
+      {subTab === 'email' && (
+        <div className="space-y-4">
+          <form
+            onSubmit={handleSendLaunchEmails}
+            className="rounded-2xl border border-[#dde3ee] dark:border-[#1e2a42] bg-white dark:bg-[#111829] p-5 space-y-4 text-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Mail className="w-4 h-4 text-[#4353e5] dark:text-[#818cf8]" />
+                <h4 className="text-sm font-extrabold">إرسال إيميل حقيقي لقائمة الانتظار (Resend)</h4>
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                  emailStatus?.configured
+                    ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                    : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                }`}
+              >
+                {emailStatus?.configured
+                  ? `متصل (${emailStatus.from || 'Resend'})`
+                  : 'بانتظار RESEND_API_KEY على الخادم'}
+              </span>
+            </div>
+
+            {isSandboxSender && (
+              <div className="rounded-xl border border-amber-400/55 bg-amber-50/75 dark:bg-amber-950/30 p-3.5 space-y-1.5 text-amber-950 dark:text-amber-100">
+                <div className="flex items-center gap-1.5 font-extrabold">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span>وضع التجربة مفعّل حالياً (onboarding@resend.dev)</span>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+                <p className="text-[11px] leading-relaxed opacity-90">
+                  ربطك مع Resend <strong>شغّال 100%</strong>، لكن العنوان الافتراضي{' '}
+                  <span className="font-mono" dir="ltr">onboarding@resend.dev</span> يسمح Resend بالإرسال منه{' '}
+                  <strong>لبريد حسابك فقط</strong> (لذلك يظهر خطأ 403 عند الإرسال لغيرك).
+                </p>
+                <p className="text-[11px] leading-relaxed opacity-90">
+                  للإرسال لجميع الإيميلات: وثّق نطاقك في{' '}
+                  <span className="font-mono" dir="ltr">resend.com/domains</span> ثم أضف متغير{' '}
+                  <span className="font-mono" dir="ltr">EMAIL_FROM</span> في Hostless بصيغة{' '}
+                  <span className="font-mono" dir="ltr">فضفض &lt;noreply@yourdomain.com&gt;</span>.
+                </p>
+              </div>
+            )}
 
-      {/* Real Email Notifications Panel */}
-      <form
-        onSubmit={handleSendLaunchEmails}
-        className="rounded-2xl border border-[#dde3ee] dark:border-[#1e2a42] bg-white dark:bg-[#111829] p-5 space-y-3 text-xs"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Mail className="w-4 h-4 text-[#4353e5] dark:text-[#818cf8]" />
-            <h4 className="text-sm font-extrabold">إرسال إيميل حقيقي لقائمة الانتظار (Resend)</h4>
-          </div>
-          <span
-            className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
-              emailStatus?.configured
-                ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
-                : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
-            }`}
-          >
-            {emailStatus?.configured
-              ? `متصل (${emailStatus.from || 'Resend'})`
-              : 'بانتظار RESEND_API_KEY على الخادم'}
-          </span>
+            {/* Quick 1-click test email (clean non-overlapping mobile layout) */}
+            <div className="space-y-2 p-3.5 rounded-xl border border-[#dde3ee] dark:border-[#1e2a42] bg-[#f5f7fc] dark:bg-[#0a0f1d]">
+              <label className="font-bold block text-[11px]">
+                بريدك لاختبار الإرسال الفوري
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="email"
+                  dir="ltr"
+                  inputMode="email"
+                  value={testEmailTo}
+                  onChange={(e) => setTestEmailTo(e.target.value)}
+                  placeholder="name@gmail.com"
+                  className="flex-1 h-10 px-3 rounded-lg bg-white dark:bg-[#111829] border border-[#dde3ee] dark:border-[#1e2a42] font-mono text-left"
+                />
+                <button
+                  type="button"
+                  disabled={testingEmail || !emailStatus?.configured || !testEmailTo.trim()}
+                  onClick={handleTestEmail}
+                  className="h-10 px-4 rounded-lg border border-[#4353e5]/45 text-[#3340b8] dark:text-[#a5b4fc] bg-white dark:bg-[#111829] font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  {testingEmail ? 'جاري الاختبار...' : 'اختبار إرسال إيميل'}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <label className="space-y-1 block">
+                <span className="font-semibold block">عنوان الإيميل الجماعي</span>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={emailSubject}
+                  onChange={(e) => setEmailSubject(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
+                />
+              </label>
+              <label className="space-y-1 block">
+                <span className="font-semibold block">نص الرسالة</span>
+                <textarea
+                  rows={3}
+                  maxLength={600}
+                  value={emailMessage}
+                  onChange={(e) => setEmailMessage(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] resize-none"
+                />
+              </label>
+            </div>
+
+            {emailFeedback && (
+              <p
+                className={`text-[11px] font-bold leading-relaxed ${
+                  emailFeedback.ok
+                    ? 'text-emerald-700 dark:text-emerald-300'
+                    : 'text-red-600 dark:text-red-400'
+                }`}
+              >
+                {emailFeedback.text}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={sendingEmails || !emailStatus?.configured || validWaitlistEmails.length === 0}
+              className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl bg-[#0f8b76] hover:bg-[#0c7462] text-white font-bold cursor-pointer disabled:opacity-50"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>
+                {sendingEmails
+                  ? 'جاري الإرسال...'
+                  : `إرسال الإيميل الآن إلى (${validWaitlistEmails.length}) بريد صالح`}
+              </span>
+            </button>
+          </form>
+
+          <AiProviderStatusCard adminToken={adminToken} />
         </div>
-        <p className="text-[11px] text-[#64748b] dark:text-[#9aa7c2] leading-relaxed">
-          الآن نموذج الافتتاح يطلب <strong>بريداً إلكترونياً حقيقياً</strong> فقط حتى يتمكن Resend من التسليم الفعلي.
-          أضف في Hostless (Secrets): <span className="font-mono" dir="ltr">RESEND_API_KEY</span> و{' '}
-          <span className="font-mono" dir="ltr">EMAIL_FROM</span> (استخدم نطاقك الموثّق في Resend للإرسال لكل الإيميلات؛
-          العنوان الافتراضي <span className="font-mono" dir="ltr">onboarding@resend.dev</span> يرسل لبريد حسابك في Resend فقط).
-        </p>
-
-        {/* Quick 1-click test email */}
-        <div className="flex flex-col sm:flex-row gap-2 p-3 rounded-xl border border-[#dde3ee] dark:border-[#1e2a42] bg-[#f5f7fc] dark:bg-[#0a0f1d]">
-          <input
-            type="email"
-            dir="ltr"
-            value={testEmailTo}
-            onChange={(e) => setTestEmailTo(e.target.value)}
-            placeholder="بريدك لاختبار الإرسال (name@gmail.com)"
-            className="flex-1 h-9 px-3 rounded-lg bg-white dark:bg-[#111829] border border-[#dde3ee] dark:border-[#1e2a42] font-mono"
-          />
-          <button
-            type="button"
-            disabled={testingEmail || !emailStatus?.configured || !testEmailTo.trim()}
-            onClick={handleTestEmail}
-            className="h-9 px-4 rounded-lg border border-[#4353e5]/45 text-[#3340b8] dark:text-[#a5b4fc] bg-white dark:bg-[#111829] font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap"
-          >
-            {testingEmail ? 'جاري الاختبار...' : 'اختبار إرسال إيميل'}
-          </button>
-        </div>
-
-        <input
-          type="text"
-          maxLength={120}
-          value={emailSubject}
-          onChange={(e) => setEmailSubject(e.target.value)}
-          placeholder="عنوان الإيميل"
-          className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
-        />
-        <textarea
-          rows={2}
-          maxLength={600}
-          value={emailMessage}
-          onChange={(e) => setEmailMessage(e.target.value)}
-          placeholder="نص الرسالة..."
-          className="w-full px-3 py-2 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] resize-none"
-        />
-
-        {emailFeedback && (
-          <p
-            className={`text-[11px] font-bold ${
-              emailFeedback.ok
-                ? 'text-emerald-700 dark:text-emerald-300'
-                : 'text-red-600 dark:text-red-400'
-            }`}
-          >
-            {emailFeedback.text}
-          </p>
-        )}
-
-        <button
-          type="submit"
-          disabled={sendingEmails || !emailStatus?.configured || validWaitlistEmails.length === 0}
-          className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-[#0f8b76] hover:bg-[#0c7462] text-white font-bold cursor-pointer disabled:opacity-50"
-        >
-          <Send className="w-3.5 h-3.5" />
-          <span>
-            {sendingEmails
-              ? 'جاري الإرسال...'
-              : `إرسال الإيميل الآن إلى (${validWaitlistEmails.length}) بريد صالح`}
-          </span>
-        </button>
-      </form>
-
-      {/* Read-only AI Provider Status Card */}
-      <AiProviderStatusCard adminToken={adminToken} />
+      )}
     </div>
   );
 }

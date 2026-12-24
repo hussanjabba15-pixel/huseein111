@@ -271,6 +271,7 @@ export type SecurityEventType =
   | 'ANNOUNCEMENT_UPDATED'
   | 'ADS_UPDATED'
   | 'LAUNCH_UPDATED'
+  | 'LAUNCH_CODE_USED'
   | 'UPDATES_CHANGED'
   | 'VENT_DELETED';
 
@@ -527,11 +528,47 @@ function normalizeAdsConfig(raw: unknown): AdsConfig {
   };
 }
 
+export type LaunchReadinessMode = 'time' | 'manual' | 'milestones';
+export type LaunchReadinessStatus = 'done' | 'active' | 'todo';
+export type LaunchAccentTheme = 'indigo' | 'emerald' | 'amber' | 'sky' | 'rose';
+
+export interface LaunchReadinessItem {
+  id: string;
+  label: string;
+  status: LaunchReadinessStatus;
+  percent: number;
+}
+
+export interface LaunchSocialLinks {
+  telegram: string;
+  instagram: string;
+  x: string;
+  tiktok: string;
+  whatsapp: string;
+}
+
+export interface LaunchAccessCode {
+  code: string;
+  label: string;
+  email: string;
+  note: string;
+  enabled: boolean;
+  maxUses: number;
+  usesCount: number;
+  expiresAt: number | null;
+  createdAt: number;
+  lastUsedAt: number | null;
+  waitlistId?: string;
+  tokenVersion: number;
+}
+
 export interface LaunchWaitlistEntry {
   id: string;
   contact: string;
   note: string;
   createdAt: number;
+  code?: string;
+  position?: number;
 }
 
 export interface LaunchConfig {
@@ -546,6 +583,21 @@ export interface LaunchConfig {
   highlights: string[];
   ctaText: string;
   ctaUrl: string;
+  readinessMode: LaunchReadinessMode;
+  readinessPercent: number;
+  readinessLabel: string;
+  showReadinessBar: boolean;
+  showMilestones: boolean;
+  readinessItems: LaunchReadinessItem[];
+  accentTheme: LaunchAccentTheme;
+  tickerText: string;
+  showWaitlistCount: boolean;
+  earlyAccessEnabled: boolean;
+  earlyAccessTitle: string;
+  earlyAccessHint: string;
+  vipWelcomeMessage: string;
+  accessDeniedMessage: string;
+  socials: LaunchSocialLinks;
 }
 
 export type UpdateCategory = 'feature' | 'improvement' | 'security' | 'fix';
@@ -566,6 +618,19 @@ export interface UpdateItem {
 
 const VALID_UPDATE_CATEGORIES: UpdateCategory[] = ['feature', 'improvement', 'security', 'fix'];
 
+const VALID_LAUNCH_READINESS_MODES: LaunchReadinessMode[] = ['time', 'manual', 'milestones'];
+const VALID_LAUNCH_READINESS_STATUSES: LaunchReadinessStatus[] = ['done', 'active', 'todo'];
+const VALID_LAUNCH_THEMES: LaunchAccentTheme[] = ['indigo', 'emerald', 'amber', 'sky', 'rose'];
+
+function createDefaultReadinessItems(): LaunchReadinessItem[] {
+  return [
+    { id: 'ms-design', label: 'تصميم الواجهة وتجربة الجوال', status: 'done', percent: 100 },
+    { id: 'ms-shield', label: 'درع الحماية وفلتر المحتوى العربي', status: 'done', percent: 100 },
+    { id: 'ms-cloud', label: 'الربط السحابي الدائم (Firestore)', status: 'active', percent: 80 },
+    { id: 'ms-email', label: 'إطلاق الإشعارات البريدية والفتح الكامل', status: 'todo', percent: 25 },
+  ];
+}
+
 function createDefaultLaunchConfig(): LaunchConfig {
   const now = Date.now();
   return {
@@ -585,6 +650,21 @@ function createDefaultLaunchConfig(): LaunchConfig {
     ],
     ctaText: '',
     ctaUrl: '',
+    readinessMode: 'milestones',
+    readinessPercent: 78,
+    readinessLabel: 'نسبة الجاهزية',
+    showReadinessBar: true,
+    showMilestones: true,
+    readinessItems: createDefaultReadinessItems(),
+    accentTheme: 'indigo',
+    tickerText: '',
+    showWaitlistCount: true,
+    earlyAccessEnabled: true,
+    earlyAccessTitle: 'عندك كود دخول خاص؟',
+    earlyAccessHint: 'إذا وصلك كود دخول مبكر من الإدارة، أدخله هنا لفتح الموقع لك فوراً.',
+    vipWelcomeMessage: 'تم تفعيل دخولك المبكر بنجاح — أهلاً بك قبل الافتتاح الرسمي!',
+    accessDeniedMessage: 'هذا الكود غير صحيح أو موقوف أو استُخدم الحد الأقصى المسموح.',
+    socials: { telegram: '', instagram: '', x: '', tiktok: '', whatsapp: '' },
   };
 }
 
@@ -665,6 +745,46 @@ function createDefaultUpdates(): UpdateItem[] {
   ];
 }
 
+function normalizeLaunchReadinessItems(raw: unknown): LaunchReadinessItem[] {
+  if (!Array.isArray(raw)) return createDefaultReadinessItems();
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .slice(0, 10)
+    .map((item, idx) => {
+      const statusRaw = String(item.status || 'todo');
+      const status: LaunchReadinessStatus = VALID_LAUNCH_READINESS_STATUSES.includes(
+        statusRaw as LaunchReadinessStatus
+      )
+        ? (statusRaw as LaunchReadinessStatus)
+        : 'todo';
+      const defaultPct = status === 'done' ? 100 : status === 'active' ? 50 : 0;
+      const pctRaw = Number(item.percent);
+      const percent = Number.isFinite(pctRaw)
+        ? Math.min(100, Math.max(0, Math.round(pctRaw)))
+        : defaultPct;
+      const cleanId = String(item.id || `ms-${idx + 1}`)
+        .replace(/[^a-zA-Z0-9_-]/g, '')
+        .slice(0, 48);
+      return {
+        id: cleanId || `ms-${idx + 1}`,
+        label: String(item.label || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 80) || 'مرحلة تجهيز',
+        status,
+        percent,
+      };
+    });
+}
+
+function normalizeLaunchSocials(raw: unknown): LaunchSocialLinks {
+  const s = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  return {
+    telegram: s.telegram ? sanitizeAdUrl(String(s.telegram)) : '',
+    instagram: s.instagram ? sanitizeAdUrl(String(s.instagram)) : '',
+    x: s.x ? sanitizeAdUrl(String(s.x)) : '',
+    tiktok: s.tiktok ? sanitizeAdUrl(String(s.tiktok)) : '',
+    whatsapp: s.whatsapp ? sanitizeAdUrl(String(s.whatsapp)) : '',
+  };
+}
+
 function normalizeLaunchConfig(raw: unknown): LaunchConfig {
   const def = createDefaultLaunchConfig();
   if (!raw || typeof raw !== 'object') return def;
@@ -683,6 +803,20 @@ function normalizeLaunchConfig(raw: unknown): LaunchConfig {
         .filter(Boolean)
         .slice(0, 6)
     : def.highlights;
+  const readinessMode: LaunchReadinessMode = VALID_LAUNCH_READINESS_MODES.includes(
+    obj.readinessMode as LaunchReadinessMode
+  )
+    ? (obj.readinessMode as LaunchReadinessMode)
+    : def.readinessMode;
+  const accentTheme: LaunchAccentTheme = VALID_LAUNCH_THEMES.includes(
+    obj.accentTheme as LaunchAccentTheme
+  )
+    ? (obj.accentTheme as LaunchAccentTheme)
+    : def.accentTheme;
+  const pctRaw = Number(obj.readinessPercent);
+  const readinessPercent = Number.isFinite(pctRaw)
+    ? Math.min(100, Math.max(0, Math.round(pctRaw)))
+    : def.readinessPercent;
   return {
     enabled: typeof obj.enabled === 'boolean' ? obj.enabled : def.enabled,
     badgeText:
@@ -709,6 +843,46 @@ function normalizeLaunchConfig(raw: unknown): LaunchConfig {
         ? obj.ctaText.replace(/[\r\n]+/g, ' ').trim().slice(0, 50)
         : '',
     ctaUrl: obj.ctaUrl !== undefined ? sanitizeAdUrl(obj.ctaUrl) : '',
+    readinessMode,
+    readinessPercent,
+    readinessLabel:
+      typeof obj.readinessLabel === 'string'
+        ? obj.readinessLabel.replace(/[\r\n]+/g, ' ').trim().slice(0, 40) || def.readinessLabel
+        : def.readinessLabel,
+    showReadinessBar:
+      typeof obj.showReadinessBar === 'boolean' ? obj.showReadinessBar : def.showReadinessBar,
+    showMilestones:
+      typeof obj.showMilestones === 'boolean' ? obj.showMilestones : def.showMilestones,
+    readinessItems:
+      obj.readinessItems !== undefined
+        ? normalizeLaunchReadinessItems(obj.readinessItems)
+        : def.readinessItems,
+    accentTheme,
+    tickerText:
+      typeof obj.tickerText === 'string'
+        ? obj.tickerText.replace(/[\r\n]+/g, ' ').trim().slice(0, 140)
+        : def.tickerText,
+    showWaitlistCount:
+      typeof obj.showWaitlistCount === 'boolean' ? obj.showWaitlistCount : def.showWaitlistCount,
+    earlyAccessEnabled:
+      typeof obj.earlyAccessEnabled === 'boolean' ? obj.earlyAccessEnabled : def.earlyAccessEnabled,
+    earlyAccessTitle:
+      typeof obj.earlyAccessTitle === 'string'
+        ? obj.earlyAccessTitle.replace(/[\r\n]+/g, ' ').trim().slice(0, 80) || def.earlyAccessTitle
+        : def.earlyAccessTitle,
+    earlyAccessHint:
+      typeof obj.earlyAccessHint === 'string'
+        ? obj.earlyAccessHint.replace(/[\r\n]+/g, ' ').trim().slice(0, 140)
+        : def.earlyAccessHint,
+    vipWelcomeMessage:
+      typeof obj.vipWelcomeMessage === 'string'
+        ? obj.vipWelcomeMessage.replace(/[\r\n]+/g, ' ').trim().slice(0, 180)
+        : def.vipWelcomeMessage,
+    accessDeniedMessage:
+      typeof obj.accessDeniedMessage === 'string'
+        ? obj.accessDeniedMessage.replace(/[\r\n]+/g, ' ').trim().slice(0, 180)
+        : def.accessDeniedMessage,
+    socials: obj.socials !== undefined ? normalizeLaunchSocials(obj.socials) : def.socials,
   };
 }
 
@@ -776,6 +950,7 @@ interface StoreData {
   adsConfig: AdsConfig;
   launchConfig: LaunchConfig;
   launchWaitlist: LaunchWaitlistEntry[];
+  launchAccessCodes: LaunchAccessCode[];
   updates: UpdateItem[];
   delegatedAdmins: DelegatedAdminAccount[];
   invites: {
@@ -853,6 +1028,9 @@ function loadStore(): StoreData {
         launchWaitlist: Array.isArray(parsed.launchWaitlist)
           ? parsed.launchWaitlist.slice(0, 500)
           : [],
+        launchAccessCodes: Array.isArray(parsed.launchAccessCodes)
+          ? parsed.launchAccessCodes.slice(0, 500)
+          : [],
         updates: Array.isArray(parsed.updates)
           ? parsed.updates
               .filter((u): u is UpdateItem => Boolean(u && typeof u === 'object' && typeof u.id === 'string'))
@@ -893,6 +1071,7 @@ function loadStore(): StoreData {
     adsConfig: createDefaultAdsConfig(),
     launchConfig: createDefaultLaunchConfig(),
     launchWaitlist: [],
+    launchAccessCodes: [],
     updates: createDefaultUpdates(),
     delegatedAdmins: [],
     invites: { active: [], used: [] },
@@ -1610,6 +1789,7 @@ export function resetDatabase(preserveAdminPassword = true): void {
     adsConfig: state.adsConfig || createDefaultAdsConfig(),
     launchConfig: state.launchConfig || createDefaultLaunchConfig(),
     launchWaitlist: [],
+    launchAccessCodes: [],
     updates: state.updates || createDefaultUpdates(),
     delegatedAdmins: [],
     invites: { active: [], used: [] },
@@ -3022,10 +3202,39 @@ export function recordAdImpression(id: string): boolean {
   return true;
 }
 
-// --- Launch Countdown Page & Waitlist ---
+// --- Launch Countdown Page, Readiness, Waitlist & Early-Access Codes ---
+const LAUNCH_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function generateUniqueLaunchCode(): string {
+  const existing = new Set((state.launchAccessCodes || []).map((c) => c.code.toUpperCase()));
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const bytes = crypto.randomBytes(4);
+    let suffix = '';
+    for (let i = 0; i < 4; i += 1) {
+      suffix += LAUNCH_CODE_ALPHABET[bytes[i] % LAUNCH_CODE_ALPHABET.length];
+    }
+    const candidate = `FDFD-${suffix}`;
+    if (!existing.has(candidate)) return candidate;
+  }
+  return `FDFD-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+}
+
+export function sanitizeLaunchCodeStr(raw: string): string {
+  return raw
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, 24);
+}
+
 export function getLaunchConfig(): LaunchConfig {
   if (!state.launchConfig) state.launchConfig = createDefaultLaunchConfig();
-  return { ...state.launchConfig, highlights: [...state.launchConfig.highlights] };
+  return {
+    ...state.launchConfig,
+    highlights: [...state.launchConfig.highlights],
+    readinessItems: (state.launchConfig.readinessItems || []).map((x) => ({ ...x })),
+    socials: { ...(state.launchConfig.socials || { telegram: '', instagram: '', x: '', tiktok: '', whatsapp: '' }) },
+  };
 }
 
 export function getPublicLaunchConfig() {
@@ -3056,6 +3265,21 @@ export function updateLaunchConfig(patch: Partial<LaunchConfig>): LaunchConfig {
   if (Array.isArray(patch.highlights)) cleanPatch.highlights = patch.highlights;
   if (typeof patch.ctaText === 'string') cleanPatch.ctaText = patch.ctaText;
   if (typeof patch.ctaUrl === 'string') cleanPatch.ctaUrl = patch.ctaUrl;
+  if (patch.readinessMode !== undefined) cleanPatch.readinessMode = patch.readinessMode;
+  if (typeof patch.readinessPercent === 'number') cleanPatch.readinessPercent = patch.readinessPercent;
+  if (typeof patch.readinessLabel === 'string') cleanPatch.readinessLabel = patch.readinessLabel;
+  if (typeof patch.showReadinessBar === 'boolean') cleanPatch.showReadinessBar = patch.showReadinessBar;
+  if (typeof patch.showMilestones === 'boolean') cleanPatch.showMilestones = patch.showMilestones;
+  if (Array.isArray(patch.readinessItems)) cleanPatch.readinessItems = patch.readinessItems;
+  if (patch.accentTheme !== undefined) cleanPatch.accentTheme = patch.accentTheme;
+  if (typeof patch.tickerText === 'string') cleanPatch.tickerText = patch.tickerText;
+  if (typeof patch.showWaitlistCount === 'boolean') cleanPatch.showWaitlistCount = patch.showWaitlistCount;
+  if (typeof patch.earlyAccessEnabled === 'boolean') cleanPatch.earlyAccessEnabled = patch.earlyAccessEnabled;
+  if (typeof patch.earlyAccessTitle === 'string') cleanPatch.earlyAccessTitle = patch.earlyAccessTitle;
+  if (typeof patch.earlyAccessHint === 'string') cleanPatch.earlyAccessHint = patch.earlyAccessHint;
+  if (typeof patch.vipWelcomeMessage === 'string') cleanPatch.vipWelcomeMessage = patch.vipWelcomeMessage;
+  if (typeof patch.accessDeniedMessage === 'string') cleanPatch.accessDeniedMessage = patch.accessDeniedMessage;
+  if (patch.socials && typeof patch.socials === 'object') cleanPatch.socials = patch.socials;
 
   const targetChanged =
     typeof cleanPatch.targetAt === 'number' && cleanPatch.targetAt !== current.targetAt;
@@ -3077,39 +3301,404 @@ export function updateLaunchConfig(patch: Partial<LaunchConfig>): LaunchConfig {
   return getLaunchConfig();
 }
 
-export function listLaunchWaitlist(): LaunchWaitlistEntry[] {
+export function listLaunchAccessCodes(): LaunchAccessCode[] {
+  if (!Array.isArray(state.launchAccessCodes)) state.launchAccessCodes = [];
+  return [...state.launchAccessCodes].sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export function getLaunchAccessCode(rawCode: string): LaunchAccessCode | null {
+  const code = sanitizeLaunchCodeStr(rawCode);
+  if (!code) return null;
+  if (!Array.isArray(state.launchAccessCodes)) state.launchAccessCodes = [];
+  return state.launchAccessCodes.find((c) => c.code.toUpperCase() === code) || null;
+}
+
+export function createLaunchAccessCode(params: {
+  code?: string;
+  label?: string;
+  email?: string;
+  note?: string;
+  enabled?: boolean;
+  maxUses?: number;
+  expiresAt?: number | null;
+  waitlistId?: string;
+}): { ok: boolean; item?: LaunchAccessCode; message?: string } {
+  if (!Array.isArray(state.launchAccessCodes)) state.launchAccessCodes = [];
+  if (state.launchAccessCodes.length >= 500) {
+    return { ok: false, message: 'وصلت للحد الأقصى لأكواد الدخول الخاص (500 كود).' };
+  }
+  const desiredCode = params.code ? sanitizeLaunchCodeStr(params.code) : '';
+  const code = desiredCode.length >= 3 ? desiredCode : generateUniqueLaunchCode();
+  if (state.launchAccessCodes.some((c) => c.code.toUpperCase() === code)) {
+    return { ok: false, message: 'هذا الكود موجود مسبقاً. اختر كوداً مختلفاً.' };
+  }
+  const maxUsesRaw = Number(params.maxUses ?? 1);
+  const maxUses = Number.isFinite(maxUsesRaw) ? Math.min(500, Math.max(1, Math.round(maxUsesRaw))) : 1;
+  const expiresAt =
+    typeof params.expiresAt === 'number' && Number.isFinite(params.expiresAt) && params.expiresAt > 0
+      ? Math.floor(params.expiresAt)
+      : null;
+  const item: LaunchAccessCode = {
+    code,
+    label: String(params.label || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 80),
+    email: String(params.email || '').replace(/[\r\n]+/g, ' ').trim().toLowerCase().slice(0, 120),
+    note: String(params.note || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 160),
+    enabled: params.enabled !== false,
+    maxUses,
+    usesCount: 0,
+    expiresAt,
+    createdAt: Date.now(),
+    lastUsedAt: null,
+    ...(params.waitlistId ? { waitlistId: params.waitlistId.slice(0, 100) } : {}),
+    tokenVersion: 1,
+  };
+  state.launchAccessCodes.unshift(item);
+  persistStore();
+  return { ok: true, item };
+}
+
+export function updateLaunchAccessCode(
+  rawCode: string,
+  patch: Partial<{
+    label: string;
+    email: string;
+    note: string;
+    enabled: boolean;
+    maxUses: number;
+    expiresAt: number | null;
+    resetUses: boolean;
+    bumpTokenVersion: boolean;
+  }>
+): { ok: boolean; item?: LaunchAccessCode; message?: string } {
+  const code = sanitizeLaunchCodeStr(rawCode);
+  if (!Array.isArray(state.launchAccessCodes)) state.launchAccessCodes = [];
+  const item = state.launchAccessCodes.find((c) => c.code.toUpperCase() === code);
+  if (!item) return { ok: false, message: 'الكود غير موجود.' };
+  if (typeof patch.label === 'string') {
+    item.label = patch.label.replace(/[\r\n]+/g, ' ').trim().slice(0, 80);
+  }
+  if (typeof patch.email === 'string') {
+    item.email = patch.email.replace(/[\r\n]+/g, ' ').trim().toLowerCase().slice(0, 120);
+  }
+  if (typeof patch.note === 'string') {
+    item.note = patch.note.replace(/[\r\n]+/g, ' ').trim().slice(0, 160);
+  }
+  if (typeof patch.enabled === 'boolean') {
+    if (!patch.enabled && item.enabled) {
+      item.tokenVersion = (item.tokenVersion || 1) + 1;
+    }
+    item.enabled = patch.enabled;
+  }
+  if (typeof patch.maxUses === 'number' && Number.isFinite(patch.maxUses)) {
+    item.maxUses = Math.min(500, Math.max(1, Math.round(patch.maxUses)));
+  }
+  if (patch.expiresAt !== undefined) {
+    item.expiresAt =
+      typeof patch.expiresAt === 'number' && Number.isFinite(patch.expiresAt) && patch.expiresAt > 0
+        ? Math.floor(patch.expiresAt)
+        : null;
+  }
+  if (patch.resetUses) {
+    item.usesCount = 0;
+  }
+  if (patch.bumpTokenVersion) {
+    item.tokenVersion = (item.tokenVersion || 1) + 1;
+  }
+  persistStore();
+  return { ok: true, item: { ...item } };
+}
+
+export function deleteLaunchAccessCode(rawCode: string): boolean {
+  const code = sanitizeLaunchCodeStr(rawCode);
+  if (!Array.isArray(state.launchAccessCodes)) return false;
+  const before = state.launchAccessCodes.length;
+  state.launchAccessCodes = state.launchAccessCodes.filter((c) => c.code.toUpperCase() !== code);
+  if (state.launchAccessCodes.length !== before) {
+    persistStore();
+    return true;
+  }
+  return false;
+}
+
+export function upsertLaunchCodesFromCloud(
+  codes: LaunchAccessCode[],
+  waitlist: LaunchWaitlistEntry[] = [],
+  cloudConfig?: Partial<LaunchConfig> | null
+): { codesMerged: number; waitlistMerged: number } {
+  if (!Array.isArray(state.launchAccessCodes)) state.launchAccessCodes = [];
   if (!Array.isArray(state.launchWaitlist)) state.launchWaitlist = [];
-  return [...state.launchWaitlist].sort((a, b) => b.createdAt - a.createdAt);
+
+  if (cloudConfig && typeof cloudConfig === 'object') {
+    state.launchConfig = normalizeLaunchConfig({ ...getLaunchConfig(), ...cloudConfig });
+  }
+
+  let codesMerged = 0;
+  const codeMap = new Map<string, LaunchAccessCode>();
+  for (const existing of state.launchAccessCodes) {
+    codeMap.set(existing.code.toUpperCase(), existing);
+  }
+  for (const raw of codes.slice(0, 500)) {
+    const code = sanitizeLaunchCodeStr(String(raw?.code || ''));
+    if (code.length < 3) continue;
+    const next: LaunchAccessCode = {
+      code,
+      label: String(raw.label || '').slice(0, 80),
+      email: String(raw.email || '').toLowerCase().slice(0, 120),
+      note: String(raw.note || '').slice(0, 160),
+      enabled: Boolean(raw.enabled),
+      maxUses: Math.min(500, Math.max(1, Math.round(Number(raw.maxUses) || 1))),
+      usesCount: Math.max(0, Math.round(Number(raw.usesCount) || 0)),
+      expiresAt: typeof raw.expiresAt === 'number' && raw.expiresAt > 0 ? Math.floor(raw.expiresAt) : null,
+      createdAt: typeof raw.createdAt === 'number' && raw.createdAt > 0 ? raw.createdAt : Date.now(),
+      lastUsedAt: typeof raw.lastUsedAt === 'number' && raw.lastUsedAt > 0 ? raw.lastUsedAt : null,
+      ...(raw.waitlistId ? { waitlistId: String(raw.waitlistId).slice(0, 100) } : {}),
+      tokenVersion: Math.max(1, Math.round(Number(raw.tokenVersion) || 1)),
+    };
+    codeMap.set(code, next);
+    codesMerged += 1;
+  }
+  state.launchAccessCodes = Array.from(codeMap.values());
+
+  let waitlistMerged = 0;
+  const wlByEmail = new Map<string, LaunchWaitlistEntry>();
+  for (const w of state.launchWaitlist) {
+    wlByEmail.set(w.contact.toLowerCase(), w);
+  }
+  for (const raw of waitlist.slice(0, 500)) {
+    const contact = String(raw?.contact || '').trim().toLowerCase().slice(0, 120);
+    if (contact.length < 3) continue;
+    const prev = wlByEmail.get(contact);
+    if (!prev) {
+      wlByEmail.set(contact, {
+        id: String(raw.id || `wl-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`).slice(0, 80),
+        contact,
+        note: String(raw.note || '').slice(0, 160),
+        createdAt: typeof raw.createdAt === 'number' && raw.createdAt > 0 ? raw.createdAt : Date.now(),
+        ...(raw.code ? { code: sanitizeLaunchCodeStr(String(raw.code)) } : {}),
+        ...(typeof raw.position === 'number' && raw.position > 0 ? { position: Math.floor(raw.position) } : {}),
+      });
+      waitlistMerged += 1;
+    } else if (!prev.code && raw.code) {
+      prev.code = sanitizeLaunchCodeStr(String(raw.code));
+    }
+  }
+  state.launchWaitlist = Array.from(wlByEmail.values()).sort((a, b) => b.createdAt - a.createdAt);
+  persistStore();
+  return { codesMerged, waitlistMerged };
+}
+
+export function signLaunchPass(code: string, tokenVersion: number): string {
+  const safeCode = sanitizeLaunchCodeStr(code);
+  const exp = Date.now() + 30 * 24 * 60 * 60 * 1000;
+  const nonce = crypto.randomBytes(6).toString('hex');
+  const payload = `${safeCode}.${tokenVersion}.${exp}.${nonce}`;
+  const sig = crypto
+    .createHmac('sha256', state.secret)
+    .update(`launch::${payload}`)
+    .digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+export function verifyLaunchPassToken(
+  token: string | null | undefined
+): { code: string; label: string; welcomeMessage: string } | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.trim().split('.');
+  if (parts.length !== 5) return null;
+  const [code, verStr, expStr, nonce, sig] = parts;
+  if (!code || !verStr || !expStr || !nonce || !sig) return null;
+  const exp = Number(expStr);
+  const ver = Number(verStr);
+  if (!Number.isFinite(exp) || Date.now() > exp || !Number.isFinite(ver)) return null;
+  const payload = `${code}.${verStr}.${expStr}.${nonce}`;
+  const expectedSig = crypto
+    .createHmac('sha256', state.secret)
+    .update(`launch::${payload}`)
+    .digest('base64url');
+  try {
+    const a = Buffer.from(sig);
+    const b = Buffer.from(expectedSig);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  } catch {
+    return null;
+  }
+  const record = getLaunchAccessCode(code);
+  if (!record || !record.enabled) return null;
+  if (record.expiresAt && Date.now() > record.expiresAt) return null;
+  if ((record.tokenVersion || 1) !== ver) return null;
+  const cfg = getLaunchConfig();
+  return {
+    code: record.code,
+    label: record.label,
+    welcomeMessage: cfg.vipWelcomeMessage,
+  };
+}
+
+export function redeemLaunchAccessCode(
+  rawCode: string,
+  existingToken?: string | null
+): { ok: boolean; token?: string; code?: string; label?: string; welcomeMessage?: string; message?: string } {
+  const cfg = getLaunchConfig();
+  const deniedMsg =
+    cfg.accessDeniedMessage || 'هذا الكود غير صحيح أو موقوف أو استُخدم الحد الأقصى المسموح.';
+  const code = sanitizeLaunchCodeStr(rawCode);
+  if (code.length < 3) {
+    return { ok: false, message: 'يرجى إدخال كود دخول صحيح.' };
+  }
+  const record = getLaunchAccessCode(code);
+  if (!record || !record.enabled) {
+    return { ok: false, message: deniedMsg };
+  }
+  if (record.expiresAt && Date.now() > record.expiresAt) {
+    return { ok: false, message: 'انتهت صلاحية هذا الكود.' };
+  }
+  // If same browser already holds a valid pass for this exact code, re-issue without burning another use
+  const existingVerified = verifyLaunchPassToken(existingToken);
+  if (existingVerified && existingVerified.code === record.code) {
+    return {
+      ok: true,
+      token: existingToken!,
+      code: record.code,
+      label: record.label,
+      welcomeMessage: cfg.vipWelcomeMessage,
+    };
+  }
+  if (record.usesCount >= record.maxUses) {
+    return { ok: false, message: 'تم استخدام هذا الكود الحد الأقصى المسموح به.' };
+  }
+  record.usesCount += 1;
+  record.lastUsedAt = Date.now();
+  persistStore();
+  logSecurityEvent({
+    type: 'LAUNCH_CODE_USED',
+    severity: 'info',
+    summary: `دخول خاص بكود ${record.code}${record.label ? ` (${record.label})` : ''} [${record.usesCount}/${record.maxUses}]`,
+  });
+  const token = signLaunchPass(record.code, record.tokenVersion || 1);
+  return {
+    ok: true,
+    token,
+    code: record.code,
+    label: record.label,
+    welcomeMessage: cfg.vipWelcomeMessage,
+  };
+}
+
+export function listLaunchWaitlist(): Array<LaunchWaitlistEntry & { unlocked: boolean }> {
+  if (!Array.isArray(state.launchWaitlist)) state.launchWaitlist = [];
+  if (!Array.isArray(state.launchAccessCodes)) state.launchAccessCodes = [];
+  const codeByStr = new Map<string, LaunchAccessCode>();
+  const codeByEmail = new Map<string, LaunchAccessCode>();
+  for (const c of state.launchAccessCodes) {
+    codeByStr.set(c.code.toUpperCase(), c);
+    if (c.email) codeByEmail.set(c.email.toLowerCase(), c);
+  }
+  const sortedAsc = [...state.launchWaitlist].sort((a, b) => a.createdAt - b.createdAt);
+  const posById = new Map<string, number>();
+  sortedAsc.forEach((entry, idx) => {
+    posById.set(entry.id, entry.position && entry.position > 0 ? entry.position : idx + 1);
+  });
+
+  return [...state.launchWaitlist]
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((entry) => {
+      const linked =
+        (entry.code && codeByStr.get(entry.code.toUpperCase())) ||
+        codeByEmail.get(entry.contact.toLowerCase());
+      return {
+        ...entry,
+        code: entry.code || linked?.code,
+        position: posById.get(entry.id) || 1,
+        unlocked: Boolean(linked?.enabled),
+      };
+    });
+}
+
+export function lookupWaitlistCodeByEmail(rawEmail: string): {
+  found: boolean;
+  code?: string;
+  position?: number;
+  unlocked?: boolean;
+} {
+  const email = rawEmail.trim().toLowerCase();
+  if (!email) return { found: false };
+  const match = listLaunchWaitlist().find((w) => w.contact.toLowerCase() === email);
+  if (!match || !match.code) return { found: false };
+  return {
+    found: true,
+    code: match.code,
+    position: match.position || 1,
+    unlocked: Boolean(match.unlocked),
+  };
 }
 
 export function addLaunchWaitlistEntry(
   contactRaw: string,
   noteRaw = ''
-): { ok: boolean; message?: string; entry?: LaunchWaitlistEntry } {
+): { ok: boolean; message?: string; entry?: LaunchWaitlistEntry; linkedCode?: LaunchAccessCode } {
   if (!Array.isArray(state.launchWaitlist)) state.launchWaitlist = [];
+  if (!Array.isArray(state.launchAccessCodes)) state.launchAccessCodes = [];
   if (state.launchWaitlist.length >= 500) {
     return { ok: false, message: 'اكتملت قائمة الانتظار حالياً.' };
   }
   const contact = contactRaw.replace(/[\r\n]+/g, ' ').trim().slice(0, 120);
   if (contact.length < 3) {
-    return { ok: false, message: 'أدخل اسماً أو بريداً أو حساباً صحيحاً للتنبيه.' };
+    return { ok: false, message: 'أدخل بريداً إلكترونياً صحيحاً للتنبيه.' };
   }
   const note = noteRaw.replace(/[\r\n]+/g, ' ').trim().slice(0, 160);
   const existing = state.launchWaitlist.find(
     (x) => x.contact.toLowerCase() === contact.toLowerCase()
   );
   if (existing) {
-    return { ok: false, message: 'تم تسجيلك بالفعل في قائمة الانتظار!' };
+    if (!existing.code) {
+      const code = generateUniqueLaunchCode();
+      existing.code = code;
+      const created = createLaunchAccessCode({
+        code,
+        label: existing.note || contact.split('@')[0],
+        email: contact,
+        note: 'كود تلقائي من قائمة الانتظار',
+        enabled: false,
+        maxUses: 1,
+        waitlistId: existing.id,
+      });
+      persistStore();
+      return {
+        ok: true,
+        entry: existing,
+        linkedCode: created.item,
+        message: 'أنت مسجّل بالفعل — هذا هو كودك الخاص!',
+      };
+    }
+    return {
+      ok: true,
+      entry: existing,
+      linkedCode: getLaunchAccessCode(existing.code) || undefined,
+      message: 'أنت مسجّل بالفعل — هذا هو كودك الخاص!',
+    };
   }
+  const position = state.launchWaitlist.length + 1;
+  const code = generateUniqueLaunchCode();
   const entry: LaunchWaitlistEntry = {
     id: `wl-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
     contact,
     note,
+    code,
+    position,
     createdAt: Date.now(),
   };
   state.launchWaitlist.unshift(entry);
+  const createdCode = createLaunchAccessCode({
+    code,
+    label: note || contact.split('@')[0],
+    email: contact,
+    note: 'كود تلقائي من قائمة الانتظار',
+    enabled: false,
+    maxUses: 1,
+    waitlistId: entry.id,
+  });
   persistStore();
-  return { ok: true, entry };
+  return { ok: true, entry, linkedCode: createdCode.item };
 }
 
 export function deleteLaunchWaitlistEntry(id: string): boolean {

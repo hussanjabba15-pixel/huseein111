@@ -123,7 +123,7 @@ export const strictOriginMiddleware: RequestHandler = (req, res, next) => {
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
       res.setHeader(
         'Access-Control-Allow-Headers',
-        'Content-Type, Authorization, X-User-Token, X-Expat-Pass'
+        'Content-Type, Authorization, X-User-Token, X-Expat-Pass, X-Launch-Pass'
       );
       res.setHeader('Access-Control-Max-Age', '600');
       res.status(204).end();

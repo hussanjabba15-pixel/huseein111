@@ -53,7 +53,12 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'enabled', 'badgeText', 'title', 'subtitle', 'targetAt', 'startedAt',
-          'autoOpenOnZero', 'waitlistEnabled', 'highlights', 'ctaText', 'ctaUrl', 'updatedAt'
+          'autoOpenOnZero', 'waitlistEnabled', 'highlights', 'ctaText', 'ctaUrl',
+          'readinessMode', 'readinessPercent', 'readinessLabel', 'showReadinessBar',
+          'showMilestones', 'readinessItems', 'accentTheme', 'tickerText',
+          'showWaitlistCount', 'earlyAccessEnabled', 'earlyAccessTitle',
+          'earlyAccessHint', 'vipWelcomeMessage', 'accessDeniedMessage',
+          'socials', 'updatedAt'
         ])
         && data.enabled is bool
         && data.badgeText is string && data.badgeText.size() <= 50
@@ -67,6 +72,21 @@ service cloud.firestore {
         && (data.highlights.size() == 0 || (data.highlights[0] is string && data.highlights[0].size() <= 120))
         && data.ctaText is string && data.ctaText.size() <= 50
         && isValidSafeUrl(data.ctaUrl)
+        && (!('readinessMode' in data) || data.readinessMode in ['time', 'manual', 'milestones'])
+        && (!('readinessPercent' in data) || (data.readinessPercent is number && data.readinessPercent >= 0 && data.readinessPercent <= 100))
+        && (!('readinessLabel' in data) || (data.readinessLabel is string && data.readinessLabel.size() <= 40))
+        && (!('showReadinessBar' in data) || data.showReadinessBar is bool)
+        && (!('showMilestones' in data) || data.showMilestones is bool)
+        && (!('readinessItems' in data) || (data.readinessItems is list && data.readinessItems.size() <= 10))
+        && (!('accentTheme' in data) || data.accentTheme in ['indigo', 'emerald', 'amber', 'sky', 'rose'])
+        && (!('tickerText' in data) || (data.tickerText is string && data.tickerText.size() <= 140))
+        && (!('showWaitlistCount' in data) || data.showWaitlistCount is bool)
+        && (!('earlyAccessEnabled' in data) || data.earlyAccessEnabled is bool)
+        && (!('earlyAccessTitle' in data) || (data.earlyAccessTitle is string && data.earlyAccessTitle.size() <= 80))
+        && (!('earlyAccessHint' in data) || (data.earlyAccessHint is string && data.earlyAccessHint.size() <= 140))
+        && (!('vipWelcomeMessage' in data) || (data.vipWelcomeMessage is string && data.vipWelcomeMessage.size() <= 180))
+        && (!('accessDeniedMessage' in data) || (data.accessDeniedMessage is string && data.accessDeniedMessage.size() <= 180))
+        && (!('socials' in data) || (data.socials is map && data.socials.keys().hasOnly(['telegram', 'instagram', 'x', 'tiktok', 'whatsapp'])))
         && data.updatedAt is timestamp;
     }
 
@@ -152,9 +172,33 @@ service cloud.firestore {
 
     function isValidWaitlistEntry(data) {
       return data.keys().hasAll(['contact', 'note', 'createdAt'])
-        && data.keys().hasOnly(['contact', 'note', 'createdAt'])
+        && data.keys().hasOnly(['contact', 'note', 'code', 'position', 'createdAt'])
         && data.contact is string && data.contact.size() >= 3 && data.contact.size() <= 120
         && data.note is string && data.note.size() <= 160
+        && (!('code' in data) || (data.code is string && data.code.size() <= 24))
+        && (!('position' in data) || (data.position is number && data.position >= 0))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLaunchAccessCode(data) {
+      return data.keys().hasAll([
+          'label', 'email', 'note', 'enabled', 'maxUses',
+          'usesCount', 'expiresAt', 'lastUsedAt', 'tokenVersion', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'label', 'email', 'note', 'enabled', 'maxUses',
+          'usesCount', 'expiresAt', 'lastUsedAt', 'waitlistId', 'tokenVersion', 'createdAt'
+        ])
+        && data.label is string && data.label.size() <= 80
+        && data.email is string && data.email.size() <= 120
+        && data.note is string && data.note.size() <= 160
+        && data.enabled is bool
+        && data.maxUses is number && data.maxUses >= 1 && data.maxUses <= 500
+        && data.usesCount is number && data.usesCount >= 0 && data.usesCount <= 10000
+        && data.expiresAt is number && data.expiresAt >= 0
+        && data.lastUsedAt is number && data.lastUsedAt >= 0
+        && (!('waitlistId' in data) || (data.waitlistId is string && data.waitlistId.size() <= 100))
+        && data.tokenVersion is number && data.tokenVersion >= 1
         && data.createdAt is timestamp;
     }
 
@@ -264,7 +308,12 @@ service cloud.firestore {
       allow update: if isAdmin() && isValidLaunchConfig(incoming()) && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'enabled', 'badgeText', 'title', 'subtitle', 'targetAt', 'startedAt',
-          'autoOpenOnZero', 'waitlistEnabled', 'highlights', 'ctaText', 'ctaUrl', 'updatedAt'
+          'autoOpenOnZero', 'waitlistEnabled', 'highlights', 'ctaText', 'ctaUrl',
+          'readinessMode', 'readinessPercent', 'readinessLabel', 'showReadinessBar',
+          'showMilestones', 'readinessItems', 'accentTheme', 'tickerText',
+          'showWaitlistCount', 'earlyAccessEnabled', 'earlyAccessTitle',
+          'earlyAccessHint', 'vipWelcomeMessage', 'accessDeniedMessage',
+          'socials', 'updatedAt'
         ]);
       allow delete: if false;
     }
@@ -329,8 +378,25 @@ service cloud.firestore {
       allow get: if isAdmin() && isValidId(entryId);
       allow list: if isAdmin();
       allow create: if isValidId(entryId) && isValidWaitlistEntry(incoming()) && incoming().createdAt == request.time;
-      allow update: if false;
+      allow update: if isAdmin() && isValidId(entryId) && isValidWaitlistEntry(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['note', 'code', 'position']);
       allow delete: if isAdmin() && isValidId(entryId);
+    }
+
+    // Admin-only personal launch early-access codes
+    match /launchCodes/{code} {
+      allow get: if isAdmin() && isValidId(code);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(code) && isValidLaunchAccessCode(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(code) && isValidLaunchAccessCode(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'label', 'email', 'note', 'enabled', 'maxUses',
+          'usesCount', 'expiresAt', 'lastUsedAt', 'waitlistId', 'tokenVersion'
+        ]);
+      allow delete: if isAdmin() && isValidId(code);
     }
 
     // Sponsored ads

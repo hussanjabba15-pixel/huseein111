@@ -27,6 +27,21 @@
         "highlights": { "type": "array", "description": "Up to 6 short teaser strings." },
         "ctaText": { "type": "string", "maxLength": 50 },
         "ctaUrl": { "type": "string", "maxLength": 300 },
+        "readinessMode": { "type": "string", "enum": ["time", "manual", "milestones"] },
+        "readinessPercent": { "type": "number" },
+        "readinessLabel": { "type": "string", "maxLength": 40 },
+        "showReadinessBar": { "type": "boolean" },
+        "showMilestones": { "type": "boolean" },
+        "readinessItems": { "type": "array", "description": "Up to 10 readiness milestones." },
+        "accentTheme": { "type": "string", "enum": ["indigo", "emerald", "amber", "sky", "rose"] },
+        "tickerText": { "type": "string", "maxLength": 140 },
+        "showWaitlistCount": { "type": "boolean" },
+        "earlyAccessEnabled": { "type": "boolean" },
+        "earlyAccessTitle": { "type": "string", "maxLength": 80 },
+        "earlyAccessHint": { "type": "string", "maxLength": 140 },
+        "vipWelcomeMessage": { "type": "string", "maxLength": 180 },
+        "accessDeniedMessage": { "type": "string", "maxLength": 180 },
+        "socials": { "type": "object", "description": "Optional https social links." },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -101,6 +116,8 @@
       "properties": {
         "contact": { "type": "string", "minLength": 3, "maxLength": 120 },
         "note": { "type": "string", "maxLength": 160 },
+        "code": { "type": "string", "maxLength": 24 },
+        "position": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["contact", "note", "createdAt"]
@@ -259,6 +276,25 @@
         "usedIpMasked": { "type": "string", "maxLength": 64 }
       },
       "required": ["note", "used", "createdAt", "usedAt", "usedIpMasked"]
+    },
+    "LaunchAccessCode": {
+      "title": "LaunchAccessCode",
+      "description": "Admin-managed personal early-access code to unlock the site during launch countdown.",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string", "maxLength": 80 },
+        "email": { "type": "string", "maxLength": 120 },
+        "note": { "type": "string", "maxLength": 160 },
+        "enabled": { "type": "boolean" },
+        "maxUses": { "type": "number" },
+        "usesCount": { "type": "number" },
+        "expiresAt": { "type": "number" },
+        "lastUsedAt": { "type": "number" },
+        "waitlistId": { "type": "string", "maxLength": 100 },
+        "tokenVersion": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["label", "email", "note", "enabled", "maxUses", "usesCount", "expiresAt", "lastUsedAt", "tokenVersion", "createdAt"]
     }
   },
   "firestore": {
@@ -289,6 +325,10 @@
     "/launchWaitlist/{entryId}": {
       "schema": { "$ref": "#/entities/LaunchWaitlistEntry" },
       "description": "PII-isolated launch waitlist contacts; public create only, admin-only read/delete."
+    },
+    "/launchCodes/{code}": {
+      "schema": { "$ref": "#/entities/LaunchAccessCode" },
+      "description": "Admin-only personal early-access launch unlock codes."
     },
     "/ads/{adId}": {
       "schema": { "$ref": "#/entities/AdItem" },
