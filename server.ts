@@ -28,6 +28,7 @@ import {
   generateVentReflection,
   getAiProviderStatus,
 } from './server/ai.js';
+import { getEmailStatus, isValidEmail, sendEmail } from './server/email.js';
 import {
   addBlockedIpHash,
   addCustomBannedWord,
@@ -928,7 +929,7 @@ async function startServer(): Promise<void> {
     res.json({ ok: true, launch: getPublicLaunchConfig() });
   });
 
-  app.post('/api/launch/waitlist', (req, res) => {
+  app.post('/api/launch/waitlist', async (req, res) => {
     const ipKey = hashIpAddress(extractClientIp(req), getStoreSecret());
     if (!waitlistLimiter.check(`wl:${ipKey}`).allowed) {
       res.status(429).json({ ok: false, message: 'محاولات كثيرة مؤقتاً. جرّب بعد قليل.' });
@@ -946,7 +947,38 @@ async function startServer(): Promise<void> {
       res.status(400).json(result);
       return;
     }
-    res.json({ ok: true, waitlistCount: listLaunchWaitlist().length });
+    let emailSent = false;
+    if (isValidEmail(contact) && getEmailStatus().configured) {
+      const targetStr = (() => {
+        try {
+          return new Intl.DateTimeFormat('ar-IQ', {
+            weekday: 'long',
+            day: 'numeric',
+            month: 'long',
+            hour: '2-digit',
+            minute: '2-digit',
+          }).format(new Date(cfg.targetAt));
+        } catch {
+          return '';
+        }
+      })();
+      const sent = await sendEmail({
+        to: contact,
+        subject: 'تم تسجيلك في قائمة افتتاح فضفض',
+        title: 'أهلاً بك في فضفض',
+        bodyLines: [
+          'تم حفظ بريدك بنجاح في قائمة الانتظار.',
+          targetStr
+            ? `الموعد المحدد للافتتاح: ${targetStr}.`
+            : 'سنراسلك فوراً عند فتح الموقع للجميع.',
+          'شكراً لحماسك وكونك من أوائل المنتظرين.',
+        ],
+        ctaText: cfg.ctaText || undefined,
+        ctaUrl: cfg.ctaUrl || undefined,
+      });
+      emailSent = sent.ok;
+    }
+    res.json({ ok: true, waitlistCount: listLaunchWaitlist().length, emailSent });
   });
 
   app.get('/api/updates', (_req, res) => {
@@ -1923,6 +1955,7 @@ async function startServer(): Promise<void> {
       ok: true,
       config: getLaunchConfig(),
       waitlist: listLaunchWaitlist(),
+      emailStatus: getEmailStatus(),
     });
   });
 
@@ -1948,7 +1981,46 @@ async function startServer(): Promise<void> {
       ctaUrl: typeof patch.ctaUrl === 'string' ? rawCtaUrl : undefined,
     });
     broadcastLaunchUpdate();
-    res.json({ ok: true, config, waitlist: listLaunchWaitlist() });
+    res.json({ ok: true, config, waitlist: listLaunchWaitlist(), emailStatus: getEmailStatus() });
+  });
+
+  app.post('/api/admin/launch/notify-email', requirePerm('launch'), async (req, res) => {
+    const emailStatus = getEmailStatus();
+    if (!emailStatus.configured) {
+      res.status(503).json({
+        ok: false,
+        message: 'خدمة البريد غير مفعّلة بعد. أضف RESEND_API_KEY و EMAIL_FROM في إعدادات الخادم (Hostless).',
+      });
+      return;
+    }
+    const recipients = listLaunchWaitlist().filter((w) => isValidEmail(w.contact));
+    if (recipients.length === 0) {
+      res.status(400).json({ ok: false, message: 'لا توجد عناوين بريد إلكتروني صحيحة في قائمة الانتظار.' });
+      return;
+    }
+    const subject =
+      sanitizePlainText(req.body?.subject, 120) || 'تم افتتاح فضفض رسمياً! أهلاً بك';
+    const message =
+      sanitizePlainText(req.body?.message, 600) ||
+      'لحظة الانتظار انتهت — موقع فضفض مفتوح الآن للجميع. ادخل واستمتع بالمساحة الجديدة.';
+    const rawLink = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    const appUrl = (rawLink && sanitizeAdUrl(rawLink)) || (process.env.APP_URL || '').trim();
+
+    let sent = 0;
+    let failed = 0;
+    for (const r of recipients.slice(0, 100)) {
+      const result = await sendEmail({
+        to: r.contact,
+        subject,
+        title: subject,
+        bodyLines: message.split('\n').filter(Boolean),
+        ctaText: appUrl ? 'دخول فضفض الآن' : undefined,
+        ctaUrl: appUrl || undefined,
+      });
+      if (result.ok) sent += 1;
+      else failed += 1;
+    }
+    res.json({ ok: true, sent, failed, total: recipients.length });
   });
 
   app.delete('/api/admin/launch/waitlist/:id', requirePerm('launch'), (req, res) => {

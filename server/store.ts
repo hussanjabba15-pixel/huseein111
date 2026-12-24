@@ -3040,13 +3040,32 @@ export function getPublicLaunchConfig() {
 
 export function updateLaunchConfig(patch: Partial<LaunchConfig>): LaunchConfig {
   const current = getLaunchConfig();
+  const cleanPatch: Partial<LaunchConfig> = {};
+  if (typeof patch.enabled === 'boolean') cleanPatch.enabled = patch.enabled;
+  if (typeof patch.badgeText === 'string') cleanPatch.badgeText = patch.badgeText;
+  if (typeof patch.title === 'string') cleanPatch.title = patch.title;
+  if (typeof patch.subtitle === 'string') cleanPatch.subtitle = patch.subtitle;
+  if (typeof patch.targetAt === 'number' && Number.isFinite(patch.targetAt) && patch.targetAt > 0) {
+    cleanPatch.targetAt = Math.floor(patch.targetAt);
+  }
+  if (typeof patch.startedAt === 'number' && Number.isFinite(patch.startedAt) && patch.startedAt > 0) {
+    cleanPatch.startedAt = Math.floor(patch.startedAt);
+  }
+  if (typeof patch.autoOpenOnZero === 'boolean') cleanPatch.autoOpenOnZero = patch.autoOpenOnZero;
+  if (typeof patch.waitlistEnabled === 'boolean') cleanPatch.waitlistEnabled = patch.waitlistEnabled;
+  if (Array.isArray(patch.highlights)) cleanPatch.highlights = patch.highlights;
+  if (typeof patch.ctaText === 'string') cleanPatch.ctaText = patch.ctaText;
+  if (typeof patch.ctaUrl === 'string') cleanPatch.ctaUrl = patch.ctaUrl;
+
+  const targetChanged =
+    typeof cleanPatch.targetAt === 'number' && cleanPatch.targetAt !== current.targetAt;
+
   const next = normalizeLaunchConfig({
     ...current,
-    ...patch,
-    startedAt:
-      typeof patch.targetAt === 'number' && patch.targetAt !== current.targetAt
-        ? Date.now()
-        : patch.startedAt ?? current.startedAt,
+    ...cleanPatch,
+    startedAt: targetChanged
+      ? Math.min(Date.now(), cleanPatch.targetAt! - 1000)
+      : cleanPatch.startedAt ?? current.startedAt,
   });
   state.launchConfig = next;
   logSecurityEvent({

@@ -5,11 +5,13 @@ import {
   Cpu,
   Eye,
   EyeOff,
+  Mail,
   Pencil,
   Pin,
   Plus,
   RefreshCw,
   Rocket,
+  Send,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -152,6 +154,10 @@ export function AdminLaunchTab({
 }) {
   const [config, setConfig] = useState<LaunchConfig | null>(null);
   const [waitlist, setWaitlist] = useState<LaunchWaitlistEntry[]>([]);
+  const [emailStatus, setEmailStatus] = useState<{ configured: boolean; from: string } | null>(null);
+  const [emailSubject, setEmailSubject] = useState('تم افتتاح فضفض رسمياً! أهلاً بك');
+  const [emailMessage, setEmailMessage] = useState('لحظة الانتظار انتهت — موقع فضفض مفتوح الآن للجميع.');
+  const [sendingEmails, setSendingEmails] = useState(false);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -196,6 +202,12 @@ export function AdminLaunchTab({
       if (res.ok && data.ok && data.config) {
         hydrate(data.config);
         setWaitlist(Array.isArray(data.waitlist) ? data.waitlist : []);
+        if (data.emailStatus) {
+          setEmailStatus({
+            configured: Boolean(data.emailStatus.configured),
+            from: String(data.emailStatus.from || ''),
+          });
+        }
       }
     } finally {
       setLoading(false);
@@ -234,6 +246,7 @@ export function AdminLaunchTab({
     const highlights = [h1, h2, h3].map((s) => s.trim()).filter(Boolean);
     patchLaunch(
       {
+        enabled: config?.enabled,
         badgeText: badgeText.trim(),
         title: title.trim(),
         subtitle: subtitle.trim(),
@@ -246,6 +259,31 @@ export function AdminLaunchTab({
       },
       'تم حفظ وتحديث صفحة الافتتاح فوراً.'
     );
+  };
+
+  const handleSendLaunchEmails = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (sendingEmails) return;
+    setSendingEmails(true);
+    try {
+      const res = await fetch('/api/admin/launch/notify-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          subject: emailSubject.trim(),
+          message: emailMessage.trim(),
+          url: ctaUrl.trim() || window.location.origin,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        showToast(data.message || 'تعذر إرسال رسائل البريد.');
+        return;
+      }
+      showToast(`تم إرسال ${data.sent} إيميل حقيقي بنجاح${data.failed ? ` (فشل ${data.failed})` : ''}.`);
+    } finally {
+      setSendingEmails(false);
+    }
   };
 
   const handleQuickPreset = (hoursFromNow: number) => {
@@ -616,6 +654,57 @@ export function AdminLaunchTab({
           </div>
         )}
       </div>
+
+      {/* Real Email Notifications Panel */}
+      <form
+        onSubmit={handleSendLaunchEmails}
+        className="rounded-2xl border border-[#dde3ee] dark:border-[#1e2a42] bg-white dark:bg-[#111829] p-5 space-y-3 text-xs"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Mail className="w-4 h-4 text-[#4353e5] dark:text-[#818cf8]" />
+            <h4 className="text-sm font-extrabold">إرسال إيميل حقيقي لقائمة الانتظار</h4>
+          </div>
+          <span
+            className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
+              emailStatus?.configured
+                ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+            }`}
+          >
+            {emailStatus?.configured ? 'خدمة البريد متصلة (Resend)' : 'بانتظار RESEND_API_KEY على الخادم'}
+          </span>
+        </div>
+        <p className="text-[11px] text-[#64748b] dark:text-[#9aa7c2] leading-relaxed">
+          لإرسال رسائل بريد حقيقية تلقائياً عند التسجيل أو عند إعلان الافتتاح، أضف المتغيرات في Hostless (Secrets):{' '}
+          <span className="font-mono" dir="ltr">RESEND_API_KEY</span> و{' '}
+          <span className="font-mono" dir="ltr">EMAIL_FROM</span>.
+        </p>
+        <input
+          type="text"
+          maxLength={120}
+          value={emailSubject}
+          onChange={(e) => setEmailSubject(e.target.value)}
+          placeholder="عنوان الإيميل"
+          className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
+        />
+        <textarea
+          rows={2}
+          maxLength={600}
+          value={emailMessage}
+          onChange={(e) => setEmailMessage(e.target.value)}
+          placeholder="نص الرسالة..."
+          className="w-full px-3 py-2 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] resize-none"
+        />
+        <button
+          type="submit"
+          disabled={sendingEmails || !emailStatus?.configured || waitlist.length === 0}
+          className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-[#0f8b76] hover:bg-[#0c7462] text-white font-bold cursor-pointer disabled:opacity-50"
+        >
+          <Send className="w-3.5 h-3.5" />
+          <span>{sendingEmails ? 'جاري الإرسال...' : 'إرسال الإيميل للمسجلين الآن'}</span>
+        </button>
+      </form>
 
       {/* Read-only AI Provider Status Card */}
       <AiProviderStatusCard adminToken={adminToken} />
