@@ -29,6 +29,7 @@ import {
   Sliders,
   Sparkles,
   Trash2,
+  UserPlus,
   Users,
   Wrench,
   X,
@@ -63,6 +64,7 @@ import type {
   LaunchAccentTheme,
   LaunchAccessCode,
   LaunchConfig,
+  LaunchKnownUser,
   LaunchReadinessItem,
   LaunchReadinessMode,
   LaunchReadinessStatus,
@@ -409,6 +411,7 @@ export function AdminLaunchTab({
   const [config, setConfig] = useState<LaunchConfig | null>(null);
   const [waitlist, setWaitlist] = useState<LaunchWaitlistEntry[]>([]);
   const [codes, setCodes] = useState<LaunchAccessCode[]>([]);
+  const [knownUsers, setKnownUsers] = useState<LaunchKnownUser[]>([]);
   const [cloudUser, setCloudUser] = useState<User | null>(null);
   const [emailStatus, setEmailStatus] = useState<{ configured: boolean; from: string } | null>(null);
   const [emailSubject, setEmailSubject] = useState('تم افتتاح فضفض رسمياً! أهلاً بك');
@@ -429,6 +432,7 @@ export function AdminLaunchTab({
 
   // New access code form
   const [newCodeCustom, setNewCodeCustom] = useState('');
+  const [newCodeFriend, setNewCodeFriend] = useState('');
   const [newCodeLabel, setNewCodeLabel] = useState('');
   const [newCodeEmail, setNewCodeEmail] = useState('');
   const [newCodeMaxUses, setNewCodeMaxUses] = useState(1);
@@ -458,11 +462,18 @@ export function AdminLaunchTab({
   const [readinessItems, setReadinessItems] = useState<LaunchReadinessItem[]>([]);
   const [accentTheme, setAccentTheme] = useState<LaunchAccentTheme>('indigo');
   const [tickerText, setTickerText] = useState('');
+  const [codesSystemEnabled, setCodesSystemEnabled] = useState(true);
   const [earlyAccessEnabled, setEarlyAccessEnabled] = useState(true);
+  const [allowPersonalCodeUnlock, setAllowPersonalCodeUnlock] = useState(true);
   const [earlyAccessTitle, setEarlyAccessTitle] = useState('عندك كود دخول خاص؟');
   const [earlyAccessHint, setEarlyAccessHint] = useState('');
   const [vipWelcomeMessage, setVipWelcomeMessage] = useState('');
   const [accessDeniedMessage, setAccessDeniedMessage] = useState('');
+  const [welcomeEmailEnabled, setWelcomeEmailEnabled] = useState(true);
+  const [welcomeEmailSubject, setWelcomeEmailSubject] = useState('تم تسجيلك في فضفض!');
+  const [welcomeEmailBody, setWelcomeEmailBody] = useState(
+    'تم تسجيلك بنجاح في قائمة انتظار فضفض. عند افتتاح فضفض سيتم إرسال رسالة لك على هذا البريد فوراً.'
+  );
   const [socials, setSocials] = useState<LaunchSocialLinks>({
     telegram: '',
     instagram: '',
@@ -493,11 +504,19 @@ export function AdminLaunchTab({
     setReadinessItems(Array.isArray(cfg.readinessItems) ? cfg.readinessItems : []);
     setAccentTheme(cfg.accentTheme || 'indigo');
     setTickerText(cfg.tickerText || '');
+    setCodesSystemEnabled(cfg.codesSystemEnabled !== false);
     setEarlyAccessEnabled(cfg.earlyAccessEnabled !== false);
+    setAllowPersonalCodeUnlock(cfg.allowPersonalCodeUnlock !== false);
     setEarlyAccessTitle(cfg.earlyAccessTitle || 'عندك كود دخول خاص؟');
     setEarlyAccessHint(cfg.earlyAccessHint || '');
     setVipWelcomeMessage(cfg.vipWelcomeMessage || '');
     setAccessDeniedMessage(cfg.accessDeniedMessage || '');
+    setWelcomeEmailEnabled(cfg.welcomeEmailEnabled !== false);
+    setWelcomeEmailSubject(cfg.welcomeEmailSubject || 'تم تسجيلك في فضفض!');
+    setWelcomeEmailBody(
+      cfg.welcomeEmailBody ||
+        'تم تسجيلك بنجاح في قائمة انتظار فضفض. عند افتتاح فضفض سيتم إرسال رسالة لك على هذا البريد فوراً.'
+    );
     setSocials({
       telegram: cfg.socials?.telegram || '',
       instagram: cfg.socials?.instagram || '',
@@ -531,6 +550,7 @@ export function AdminLaunchTab({
       }
       const serverWl: LaunchWaitlistEntry[] = Array.isArray(data.waitlist) ? data.waitlist : [];
       const serverCodes: LaunchAccessCode[] = Array.isArray(data.codes) ? data.codes : [];
+      if (Array.isArray(data.knownUsers)) setKnownUsers(data.knownUsers);
 
       if (cloudUser) {
         const [cloudWl, cloudCodes] = await Promise.all([
@@ -558,6 +578,7 @@ export function AdminLaunchTab({
             if (syncData?.ok) {
               if (Array.isArray(syncData.codes)) setCodes(syncData.codes);
               if (Array.isArray(syncData.waitlist)) setWaitlist(syncData.waitlist);
+              if (Array.isArray(syncData.knownUsers)) setKnownUsers(syncData.knownUsers);
               if (syncData.config) hydrate(syncData.config);
               return;
             }
@@ -624,6 +645,11 @@ export function AdminLaunchTab({
     return `${origin}/?access=${encodeURIComponent(code.toUpperCase())}`;
   };
 
+  const refLinkFor = (code: string) => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    return `${origin}/?ref=${encodeURIComponent(code.replace(/^#/, '').toUpperCase())}`;
+  };
+
   const patchLaunch = async (payload: Record<string, unknown>, toastOk: string) => {
     if (busy) return;
     setBusy(true);
@@ -648,6 +674,7 @@ export function AdminLaunchTab({
       }
       if (Array.isArray(data.waitlist) && !cloudUser) setWaitlist(data.waitlist);
       if (Array.isArray(data.codes) && !cloudUser) setCodes(data.codes);
+      if (Array.isArray(data.knownUsers)) setKnownUsers(data.knownUsers);
       showToast(cloudUser ? `${toastOk} (وحُفظ في السحابة الدائمة)` : toastOk);
     } finally {
       setBusy(false);
@@ -679,11 +706,18 @@ export function AdminLaunchTab({
         readinessItems,
         accentTheme,
         tickerText: tickerText.trim(),
+        codesSystemEnabled,
         earlyAccessEnabled,
+        allowPersonalCodeUnlock,
         earlyAccessTitle: earlyAccessTitle.trim() || 'عندك كود دخول خاص؟',
         earlyAccessHint: earlyAccessHint.trim(),
         vipWelcomeMessage: vipWelcomeMessage.trim(),
         accessDeniedMessage: accessDeniedMessage.trim(),
+        welcomeEmailEnabled,
+        welcomeEmailSubject: welcomeEmailSubject.trim() || 'تم تسجيلك في فضفض!',
+        welcomeEmailBody:
+          welcomeEmailBody.trim() ||
+          'تم تسجيلك بنجاح في قائمة انتظار فضفض. عند افتتاح فضفض سيتم إرسال رسالة لك على هذا البريد فوراً.',
         socials,
       },
       'تم حفظ وتحديث صفحة الافتتاح فوراً.'
@@ -750,6 +784,7 @@ export function AdminLaunchTab({
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
         body: JSON.stringify({
           code: newCodeCustom.trim() || undefined,
+          friendCode: newCodeFriend.replace(/^#/, '').trim() || undefined,
           label: newCodeLabel.trim(),
           email: newCodeEmail.trim().toLowerCase(),
           note: newCodeNote.trim(),
@@ -768,13 +803,55 @@ export function AdminLaunchTab({
       }
       if (Array.isArray(data.codes)) setCodes(data.codes);
       if (Array.isArray(data.waitlist)) setWaitlist(data.waitlist);
+      if (Array.isArray(data.knownUsers)) setKnownUsers(data.knownUsers);
       setNewCodeCustom('');
+      setNewCodeFriend('');
       setNewCodeLabel('');
       setNewCodeEmail('');
       setNewCodeMaxUses(1);
       setNewCodeExpireHours('');
       setNewCodeNote('');
       showToast(`تم إنشاء وتفعيل الكود ${data.item.code} بنجاح!`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleKnownUserAccess = async (u: LaunchKnownUser) => {
+    if (busy) return;
+    if (u.code) {
+      await handlePatchCode(
+        u.code,
+        { enabled: !u.unlocked },
+        !u.unlocked
+          ? `تم فتح الموقع لصاحب الكود الشخصي #${u.shortCode}!`
+          : `تم إيقاف دخول صاحب الكود الشخصي #${u.shortCode}.`
+      );
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch('/api/admin/launch/codes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          friendCode: u.shortCode,
+          label: u.displayName ? `${u.displayName} (#${u.shortCode})` : `مستخدم #${u.shortCode}`,
+          note: 'تفعيل مباشر عبر الكود الشخصي للصداقة',
+          enabled: true,
+          maxUses: 1,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok || !data.item) {
+        showToast(data.message || 'تعذر تفعيل دخول المستخدم.');
+        return;
+      }
+      if (cloudUser) await saveCloudLaunchCode(data.item).catch(() => {});
+      if (Array.isArray(data.codes)) setCodes(data.codes);
+      if (Array.isArray(data.waitlist)) setWaitlist(data.waitlist);
+      if (Array.isArray(data.knownUsers)) setKnownUsers(data.knownUsers);
+      showToast(`تم فتح الموقع للمستخدم بكوده الشخصي #${u.shortCode}!`);
     } finally {
       setBusy(false);
     }
@@ -803,6 +880,7 @@ export function AdminLaunchTab({
       }
       if (Array.isArray(data.codes)) setCodes(data.codes);
       if (Array.isArray(data.waitlist)) setWaitlist(data.waitlist);
+      if (Array.isArray(data.knownUsers)) setKnownUsers(data.knownUsers);
       showToast(toastOk);
     } finally {
       setBusy(false);
@@ -823,6 +901,7 @@ export function AdminLaunchTab({
       }
       if (res.ok && data.ok) {
         setCodes((prev) => prev.filter((c) => c.code.toUpperCase() !== code.toUpperCase()));
+        if (Array.isArray(data.knownUsers)) setKnownUsers(data.knownUsers);
         setWaitlist((prev) =>
           prev.map((w) =>
             w.code?.toUpperCase() === code.toUpperCase() ? { ...w, unlocked: false } : w
@@ -911,6 +990,34 @@ export function AdminLaunchTab({
     }
   };
 
+  const handleResendWelcomeEmail = async (entry: LaunchWaitlistEntry) => {
+    if (busy || !isValidEmailStr(entry.contact)) return;
+    setBusy(true);
+    try {
+      const res = await fetch('/api/admin/launch/resend-welcome', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          id: entry.id,
+          to: entry.contact,
+          code: entry.code || '',
+          friendCode: entry.friendCode || '',
+          label: entry.note || '',
+          origin: typeof window !== 'undefined' ? window.location.origin : '',
+        }),
+      });
+      const data = await res.json();
+      if (Array.isArray(data.waitlist)) setWaitlist(data.waitlist);
+      if (!res.ok || !data.ok) {
+        showToast(data.message || 'تعذر إعادة إرسال رسالة التسجيل.');
+        return;
+      }
+      showToast(`تم إرسال رسالة تأكيد التسجيل إلى ${entry.contact}!`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const validWaitlistEmails = useMemo(
     () =>
       Array.from(
@@ -924,7 +1031,7 @@ export function AdminLaunchTab({
   );
 
   const filteredWaitlist = useMemo(() => {
-    const q = wlSearch.trim().toLowerCase();
+    const q = wlSearch.trim().toLowerCase().replace(/^#/, '');
     return waitlist.filter((w) => {
       if (wlFilter === 'valid' && !isValidEmailStr(w.contact)) return false;
       if (wlFilter === 'unlocked' && !w.unlocked) return false;
@@ -933,7 +1040,9 @@ export function AdminLaunchTab({
       return (
         w.contact.toLowerCase().includes(q) ||
         (w.note || '').toLowerCase().includes(q) ||
-        (w.code || '').toLowerCase().includes(q)
+        (w.code || '').toLowerCase().includes(q) ||
+        (w.friendCode || '').toLowerCase().includes(q) ||
+        (w.referredByCode || '').toLowerCase().includes(q)
       );
     });
   }, [waitlist, wlFilter, wlSearch]);
@@ -943,13 +1052,28 @@ export function AdminLaunchTab({
     const esc = (v: string | number | boolean | undefined) =>
       `"${String(v ?? '').replace(/"/g, '""')}"`;
     const rows = [
-      ['Position', 'Email', 'Name/Note', 'PersonalCode', 'Unlocked', 'CreatedAt'].join(','),
+      [
+        'Position',
+        'Email',
+        'Name/Note',
+        'TicketCode',
+        'FriendCode',
+        'ReferredBy',
+        'ReferralsCount',
+        'WelcomeEmailSent',
+        'Unlocked',
+        'CreatedAt',
+      ].join(','),
       ...waitlist.map((w) =>
         [
           esc(w.position ?? ''),
           esc(w.contact),
           esc(w.note),
           esc(w.code ?? ''),
+          esc(w.friendCode ?? ''),
+          esc(w.referredByCode ?? ''),
+          esc(w.referralsCount ?? 0),
+          esc(w.welcomeEmailSent === true ? 'YES' : w.welcomeEmailSent === false ? 'NO' : ''),
           esc(w.unlocked ? 'YES' : 'NO'),
           esc(new Date(w.createdAt).toISOString()),
         ].join(',')
@@ -1663,16 +1787,109 @@ export function AdminLaunchTab({
       {/* SUBTAB 2: Personal Early-Access Codes (Unlock site for 1 person!) */}
       {subTab === 'codes' && (
         <div className="space-y-4 text-xs">
+          {/* Master ON/OFF Controls for Code System */}
+          <div className="rounded-2xl border border-[#4353e5]/35 bg-[#eef1ff]/70 dark:bg-[#141c38]/70 p-4 sm:p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <Zap className="w-4 h-4 text-[#4353e5] dark:text-[#818cf8]" />
+              <h4 className="text-sm font-extrabold">التحكم السريع بتشغيل وإيقاف نظام الأكواد</h4>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  patchLaunch(
+                    { codesSystemEnabled: !codesSystemEnabled },
+                    !codesSystemEnabled
+                      ? 'تم تشغيل نظام الأكواد والتذاكر في صفحة الافتتاح.'
+                      : 'تم إيقاف نظام الأكواد — سيبقى التسجيل بالإيميل فقط.'
+                  )
+                }
+                className={`rounded-xl border p-3 text-right transition-colors cursor-pointer ${
+                  codesSystemEnabled
+                    ? 'border-emerald-500/50 bg-emerald-50/80 dark:bg-emerald-950/35 text-emerald-900 dark:text-emerald-200'
+                    : 'border-[#dde3ee] dark:border-[#1e2a42] bg-white dark:bg-[#0a0f1d] text-[#64748b]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 font-extrabold">
+                  <span>نظام الأكواد والتذاكر</span>
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-black/5 dark:bg-white/10">
+                    {codesSystemEnabled ? 'شغّال' : 'متوقف'}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] opacity-85">
+                  إظهار وإصدار الكود الخاص وبطاقة الدور عند التسجيل.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                disabled={busy || !codesSystemEnabled}
+                onClick={() =>
+                  patchLaunch(
+                    { earlyAccessEnabled: !earlyAccessEnabled },
+                    !earlyAccessEnabled
+                      ? 'تم تشغيل بوابة الدخول المبكر بالأكواد.'
+                      : 'تم إيقاف الدخول المبكر بالأكواد للجميع.'
+                  )
+                }
+                className={`rounded-xl border p-3 text-right transition-colors cursor-pointer disabled:opacity-50 ${
+                  earlyAccessEnabled && codesSystemEnabled
+                    ? 'border-emerald-500/50 bg-emerald-50/80 dark:bg-emerald-950/35 text-emerald-900 dark:text-emerald-200'
+                    : 'border-[#dde3ee] dark:border-[#1e2a42] bg-white dark:bg-[#0a0f1d] text-[#64748b]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 font-extrabold">
+                  <span>فتح الموقع بالكود الخاص</span>
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-black/5 dark:bg-white/10">
+                    {earlyAccessEnabled && codesSystemEnabled ? 'شغّال' : 'متوقف'}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] opacity-85">
+                  السماح للأشخاص الذين فعّلت أكوادهم بفتح الموقع قبل الافتتاح.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                disabled={busy || !codesSystemEnabled}
+                onClick={() =>
+                  patchLaunch(
+                    { allowPersonalCodeUnlock: !allowPersonalCodeUnlock },
+                    !allowPersonalCodeUnlock
+                      ? 'تم السماح بالتفعيل بالكود الشخصي للصداقة (#shortCode).'
+                      : 'تم قصر التفعيل على أكواد التذاكر (FDFD-XXXX) فقط.'
+                  )
+                }
+                className={`rounded-xl border p-3 text-right transition-colors cursor-pointer disabled:opacity-50 ${
+                  allowPersonalCodeUnlock && codesSystemEnabled
+                    ? 'border-emerald-500/50 bg-emerald-50/80 dark:bg-emerald-950/35 text-emerald-900 dark:text-emerald-200'
+                    : 'border-[#dde3ee] dark:border-[#1e2a42] bg-white dark:bg-[#0a0f1d] text-[#64748b]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 font-extrabold">
+                  <span>كود الشخص للصداقة (#XXXX)</span>
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-black/5 dark:bg-white/10">
+                    {allowPersonalCodeUnlock && codesSystemEnabled ? 'شغّال' : 'متوقف'}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] opacity-85">
+                  يسمح بالتفعيل ودخول الموقع باستخدام الكود الشخصي للمستخدم.
+                </p>
+              </button>
+            </div>
+          </div>
+
           <form
             onSubmit={handleCreateCode}
             className="rounded-2xl border border-[#dde3ee] dark:border-[#1e2a42] bg-white dark:bg-[#111829] p-5 space-y-3"
           >
             <div className="flex items-center gap-2">
               <KeyRound className="w-4 h-4 text-[#4353e5] dark:text-[#818cf8]" />
-              <h4 className="text-sm font-extrabold">إنشاء كود دخول خاص (لفتح الموقع لشخص محدد)</h4>
+              <h4 className="text-sm font-extrabold">إنشاء كود دخول خاص أو ربطه بكود الشخص نفسه</h4>
             </div>
             <p className="text-[11px] text-[#64748b] dark:text-[#9aa7c2]">
-              أعطِ هذا الكود أو الرابط السحري لصديق واحد حتى يفتح له الموقع كاملاً بينما يبقى مقفولاً على باقي الزوار.
+              يمكنك إصدار كود عشوائي، أو إدخال كود الشخص نفسه في فضفض (مثل <span className="font-mono" dir="ltr">#4821</span>) ليقدر الناس يضيفونه منه ويدخل هو الموقع بنفس الكود.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
               <label className="space-y-1">
@@ -1687,7 +1904,19 @@ export function AdminLaunchTab({
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-semibold block">الكود (اتركه فارغاً لتوليد عشوائي)</span>
+                <span className="font-semibold block">كود الشخص نفسه (#shortCode — اختياري)</span>
+                <input
+                  type="text"
+                  dir="ltr"
+                  maxLength={16}
+                  value={newCodeFriend}
+                  onChange={(e) => setNewCodeFriend(e.target.value.toUpperCase())}
+                  placeholder="#4821"
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] font-mono uppercase"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold block">كود التذكرة (فارغ = توليد عشوائي)</span>
                 <input
                   type="text"
                   dir="ltr"
@@ -1733,7 +1962,7 @@ export function AdminLaunchTab({
                   className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] font-mono"
                 />
               </label>
-              <label className="space-y-1">
+              <label className="sm:col-span-2 lg:col-span-3 space-y-1">
                 <span className="font-semibold block">ملاحظة إدارية (اختياري)</span>
                 <input
                   type="text"
@@ -1754,6 +1983,51 @@ export function AdminLaunchTab({
               <span>إنشاء وتفعيل كود فوري</span>
             </button>
           </form>
+
+          {/* Quick toggle for existing Fadfad users' personal friend codes */}
+          {knownUsers.length > 0 && (
+            <div className="rounded-2xl border border-[#dde3ee] dark:border-[#1e2a42] bg-white dark:bg-[#111829] p-5 space-y-3">
+              <div className="flex items-center gap-2">
+                <UserPlus className="w-4 h-4 text-[#0f8b76] dark:text-[#2dd4bf]" />
+                <h4 className="text-sm font-extrabold">
+                  التحكم بأكواد مستخدمي فضفض الشخصية ({knownUsers.length})
+                </h4>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-60 overflow-y-auto">
+                {knownUsers.slice(0, 30).map((u) => (
+                  <div
+                    key={u.userId}
+                    className={`rounded-xl border p-2.5 flex items-center justify-between gap-2 ${
+                      u.unlocked
+                        ? 'border-emerald-400/50 bg-emerald-50/40 dark:bg-emerald-950/20'
+                        : 'border-[#dde3ee] dark:border-[#1e2a42] bg-[#f5f7fc] dark:bg-[#0a0f1d]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <span className="block font-mono font-extrabold text-xs" dir="ltr">
+                        #{u.shortCode}
+                      </span>
+                      <span className="block text-[10px] text-[#64748b] dark:text-[#9aa7c2] truncate">
+                        {u.displayName || 'مستخدم فضفض'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleToggleKnownUserAccess(u)}
+                      className={`h-7 px-2.5 rounded-lg text-[10px] font-bold cursor-pointer shrink-0 ${
+                        u.unlocked
+                          ? 'border border-amber-400/60 text-amber-800 dark:text-amber-300 bg-white dark:bg-[#111829]'
+                          : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                      }`}
+                    >
+                      {u.unlocked ? 'إيقاف' : 'فتح له'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="rounded-2xl border border-[#dde3ee] dark:border-[#1e2a42] bg-white dark:bg-[#111829] p-5 space-y-3">
             <h4 className="text-sm font-extrabold">
@@ -1782,6 +2056,14 @@ export function AdminLaunchTab({
                           <span className="font-mono text-sm font-extrabold tracking-wider" dir="ltr">
                             {c.code}
                           </span>
+                          {c.friendCode && (
+                            <span
+                              className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-800 dark:text-sky-300 font-mono text-[10px] font-bold"
+                              dir="ltr"
+                            >
+                              #{c.friendCode}
+                            </span>
+                          )}
                           <span
                             className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
                               c.enabled && !expired
@@ -1832,20 +2114,34 @@ export function AdminLaunchTab({
                             {copiedKey === `c-${c.code}` ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
                             <span>الكود</span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              copyText(
-                                `l-${c.code}`,
-                                magicLinkFor(c.code),
-                                'تم نسخ الرابط السحري — أرسله للشخص وسيُفتح له الموقع مباشرة!'
-                              )
-                            }
-                            className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#4353e5]/40 text-[#3340b8] dark:text-[#a5b4fc] bg-white dark:bg-[#111829] font-bold cursor-pointer"
-                          >
-                            {copiedKey === `l-${c.code}` ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Link2 className="w-3.5 h-3.5" />}
-                            <span>رابط مباشر</span>
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                copyText(
+                                  `l-${c.code}`,
+                                  magicLinkFor(c.friendCode || c.code),
+                                  'تم نسخ الرابط السحري — أرسله للشخص وسيُفتح له الموقع مباشرة!'
+                                )
+                              }
+                              className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#4353e5]/40 text-[#3340b8] dark:text-[#a5b4fc] bg-white dark:bg-[#111829] font-bold cursor-pointer"
+                            >
+                              {copiedKey === `l-${c.code}` ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Link2 className="w-3.5 h-3.5" />}
+                              <span>رابط دخول</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                copyText(
+                                  `r-${c.code}`,
+                                  refLinkFor(c.friendCode || c.code),
+                                  'تم نسخ رابط الدعوة والإضافة الخاص بهذا الكود!'
+                                )
+                              }
+                              className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-teal-400/50 text-teal-800 dark:text-teal-300 bg-white dark:bg-[#111829] font-bold cursor-pointer"
+                            >
+                              {copiedKey === `r-${c.code}` ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <UserPlus className="w-3.5 h-3.5" />}
+                              <span>رابط دعوة</span>
+                            </button>
                           {c.email && isValidEmailStr(c.email) && (
                             <button
                               type="button"
@@ -2038,6 +2334,33 @@ export function AdminLaunchTab({
                             {w.code}
                           </span>
                         )}
+                        {w.friendCode && (
+                          <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-800 dark:text-sky-300 font-mono text-[10px] font-bold" dir="ltr">
+                            #{w.friendCode}
+                          </span>
+                        )}
+                        {w.referredByCode && (
+                          <span className="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-800 dark:text-violet-300 text-[10px] font-bold">
+                            بدعوة من: {w.referredByCode}
+                          </span>
+                        )}
+                        {typeof w.referralsCount === 'number' && w.referralsCount > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-800 dark:text-teal-300 text-[10px] font-bold">
+                            جلب {w.referralsCount}
+                          </span>
+                        )}
+                        {valid && w.welcomeEmailSent !== undefined && (
+                          <span
+                            title={w.welcomeEmailError || ''}
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                              w.welcomeEmailSent
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                            }`}
+                          >
+                            {w.welcomeEmailSent ? 'وصلته رسالة التسجيل' : 'لم تصل رسالة التسجيل'}
+                          </span>
+                        )}
                         <span
                           className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
                             w.unlocked
@@ -2051,6 +2374,11 @@ export function AdminLaunchTab({
                       {w.note && (
                         <p className="text-[11px] text-[#64748b] dark:text-[#9aa7c2] truncate">
                           {w.note}
+                        </p>
+                      )}
+                      {w.welcomeEmailError && (
+                        <p className="text-[10px] text-rose-600 dark:text-rose-400 truncate" dir="ltr">
+                          {w.welcomeEmailError}
                         </p>
                       )}
                     </div>
@@ -2069,13 +2397,24 @@ export function AdminLaunchTab({
                         {w.unlocked ? <Lock className="w-3.5 h-3.5" /> : <LockOpen className="w-3.5 h-3.5" />}
                         <span>{w.unlocked ? 'إغلاق دخوله' : 'فتح الموقع له'}</span>
                       </button>
+                      {valid && (
+                        <button
+                          type="button"
+                          disabled={busy || !emailStatus?.configured}
+                          onClick={() => handleResendWelcomeEmail(w)}
+                          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-teal-400/50 text-teal-800 dark:text-teal-300 font-bold cursor-pointer disabled:opacity-45"
+                        >
+                          <Mail className="w-3.5 h-3.5" />
+                          <span>رسالة تسجيل</span>
+                        </button>
+                      )}
                       {w.code && (
                         <button
                           type="button"
                           onClick={() =>
                             copyText(
                               `wl-${w.id}`,
-                              magicLinkFor(w.code!),
+                              magicLinkFor(w.friendCode || w.code!),
                               'تم نسخ رابط الفتح المباشر لهذا الشخص!'
                             )
                           }
@@ -2092,7 +2431,7 @@ export function AdminLaunchTab({
                           onClick={() => handleSendPersonalInviteEmail(w.contact, w.code!, w.note)}
                           className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-sky-400/50 text-sky-700 dark:text-sky-300 font-bold cursor-pointer disabled:opacity-45"
                         >
-                          <Mail className="w-3.5 h-3.5" />
+                          <Send className="w-3.5 h-3.5" />
                           <span>دعوة</span>
                         </button>
                       )}
@@ -2117,6 +2456,79 @@ export function AdminLaunchTab({
       {/* SUBTAB 4: Real Email Notifications (Resend) */}
       {subTab === 'email' && (
         <div className="space-y-4">
+          {/* Auto Welcome Email Settings Card */}
+          <div className="rounded-2xl border border-[#dde3ee] dark:border-[#1e2a42] bg-white dark:bg-[#111829] p-5 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[#0f8b76] dark:text-[#2dd4bf]" />
+                <h4 className="text-sm font-extrabold">
+                  رسالة التأكيد التلقائية فور تسجيل الإيميل
+                </h4>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  patchLaunch(
+                    { welcomeEmailEnabled: !welcomeEmailEnabled },
+                    !welcomeEmailEnabled
+                      ? 'تم تفعيل الإرسال التلقائي فور تسجيل أي بريد.'
+                      : 'تم إيقاف رسالة التأكيد التلقائية.'
+                  )
+                }
+                className={`h-8 px-3 rounded-lg font-bold cursor-pointer ${
+                  welcomeEmailEnabled
+                    ? 'bg-emerald-600 text-white'
+                    : 'border border-[#dde3ee] dark:border-[#1e2a42] text-[#64748b]'
+                }`}
+              >
+                {welcomeEmailEnabled ? 'مفعّلة تلقائياً' : 'متوقفة'}
+              </button>
+            </div>
+            <p className="text-[11px] text-[#64748b] dark:text-[#9aa7c2] leading-relaxed">
+              تصل هذه الرسالة تلقائياً لكل شخص يسجّل بريده في صفحة الافتتاح مع رقم دوره وكوده الخاص وكوده الشخصي للصداقة ورابط دعوته.
+            </p>
+            <label className="space-y-1 block">
+              <span className="font-semibold block">عنوان رسالة التسجيل</span>
+              <input
+                type="text"
+                maxLength={120}
+                value={welcomeEmailSubject}
+                onChange={(e) => setWelcomeEmailSubject(e.target.value)}
+                className="w-full h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42]"
+              />
+            </label>
+            <label className="space-y-1 block">
+              <span className="font-semibold block">نص الرسالة</span>
+              <textarea
+                rows={3}
+                maxLength={500}
+                value={welcomeEmailBody}
+                onChange={(e) => setWelcomeEmailBody(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] resize-none"
+              />
+            </label>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                patchLaunch(
+                  {
+                    welcomeEmailEnabled,
+                    welcomeEmailSubject: welcomeEmailSubject.trim() || 'تم تسجيلك في فضفض!',
+                    welcomeEmailBody:
+                      welcomeEmailBody.trim() ||
+                      'تم تسجيلك بنجاح في قائمة انتظار فضفض. عند افتتاح فضفض سيتم إرسال رسالة لك على هذا البريد فوراً.',
+                  },
+                  'تم حفظ رسالة التأكيد التلقائية بنجاح.'
+                )
+              }
+              className="h-9 px-4 rounded-xl bg-[#4353e5] hover:bg-[#3340b8] text-white font-bold cursor-pointer disabled:opacity-50"
+            >
+              حفظ رسالة التسجيل التلقائية
+            </button>
+          </div>
+
           <form
             onSubmit={handleSendLaunchEmails}
             className="rounded-2xl border border-[#dde3ee] dark:border-[#1e2a42] bg-white dark:bg-[#111829] p-5 space-y-4 text-xs"

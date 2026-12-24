@@ -395,7 +395,18 @@ export interface LaunchAccessCode {
   createdAt: number;
   lastUsedAt: number | null;
   waitlistId?: string;
+  friendCode?: string;
+  userId?: string;
   tokenVersion: number;
+}
+
+export interface LaunchKnownUser {
+  userId: string;
+  shortCode: string;
+  displayName: string;
+  gender: Gender | null;
+  unlocked: boolean;
+  code?: string;
 }
 
 export interface LaunchAccessSession {
@@ -410,8 +421,13 @@ export interface LaunchWaitlistEntry {
   note: string;
   createdAt: number;
   code?: string;
+  friendCode?: string;
+  referredByCode?: string;
+  referralsCount?: number;
   position?: number;
   unlocked?: boolean;
+  welcomeEmailSent?: boolean;
+  welcomeEmailError?: string;
 }
 
 export interface LaunchConfig {
@@ -435,11 +451,16 @@ export interface LaunchConfig {
   accentTheme: LaunchAccentTheme;
   tickerText: string;
   showWaitlistCount: boolean;
+  codesSystemEnabled: boolean;
   earlyAccessEnabled: boolean;
+  allowPersonalCodeUnlock: boolean;
   earlyAccessTitle: string;
   earlyAccessHint: string;
   vipWelcomeMessage: string;
   accessDeniedMessage: string;
+  welcomeEmailEnabled: boolean;
+  welcomeEmailSubject: string;
+  welcomeEmailBody: string;
   socials: LaunchSocialLinks;
 }
 

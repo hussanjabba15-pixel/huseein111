@@ -83,6 +83,7 @@ import {
   listBannedUsers,
   listDelegatedAdmins,
   listInvites,
+  listKnownFriendCodeUsers,
   listLaunchAccessCodes,
   listLaunchWaitlist,
   listPublicVents,
@@ -91,6 +92,7 @@ import {
   listUpdates,
   logSecurityEvent,
   lookupWaitlistCodeByEmail,
+  normalizeFriendCodeStr,
   normalizeUserBadge,
   parseAdminToken,
   purgeNonOwnerUsers,
@@ -138,6 +140,7 @@ import {
   updateLaunchConfig,
   updateSecurityConfig,
   updateUserByAdmin,
+  updateWaitlistWelcomeEmailStatus,
   upsertLaunchCodesFromCloud,
   verifyExpatToken,
   verifyLaunchPassToken,
@@ -961,6 +964,10 @@ async function startServer(): Promise<void> {
     }
     const contact = sanitizePlainText(req.body?.contact, 120).toLowerCase();
     const note = sanitizePlainText(req.body?.note, 160);
+    const friendCode = normalizeFriendCodeStr(req.body?.friendCode || '');
+    const referredByCode = sanitizePlainText(req.body?.referredByCode, 32).replace(/^#+/, '').toUpperCase();
+    const rawOrigin = typeof req.body?.origin === 'string' ? req.body.origin.trim() : '';
+    const baseUrl = (rawOrigin && sanitizeAdUrl(rawOrigin)) || (process.env.APP_URL || '').trim();
     if (!isValidEmail(contact)) {
       res.status(400).json({
         ok: false,
@@ -968,17 +975,18 @@ async function startServer(): Promise<void> {
       });
       return;
     }
-    const result = addLaunchWaitlistEntry(contact, note);
+    const result = addLaunchWaitlistEntry(contact, note, friendCode, referredByCode);
     if (!result.ok || !result.entry) {
       res.status(400).json(result);
       return;
     }
     const personalCode = result.entry.code || result.linkedCode?.code || '';
+    const savedFriendCode = result.entry.friendCode || result.linkedCode?.friendCode || '';
     const position = result.entry.position || listLaunchWaitlist().length;
     const isAlreadyExisting = Boolean(result.message);
     let emailSent = false;
     let emailError = '';
-    if (!isAlreadyExisting && getEmailStatus().configured) {
+    if (!isAlreadyExisting && cfg.welcomeEmailEnabled !== false && getEmailStatus().configured) {
       const targetStr = (() => {
         try {
           return new Intl.DateTimeFormat('ar-IQ', {
@@ -992,23 +1000,39 @@ async function startServer(): Promise<void> {
           return '';
         }
       })();
+      const refShareCode = savedFriendCode || personalCode;
+      const shareUrl =
+        baseUrl && refShareCode && cfg.codesSystemEnabled !== false
+          ? `${baseUrl.replace(/\/+$/, '')}/?ref=${encodeURIComponent(refShareCode)}`
+          : undefined;
+      const bodyTemplate =
+        (cfg.welcomeEmailBody || '').trim() ||
+        'تم تسجيلك بنجاح في قائمة انتظار فضفض. عند افتتاح فضفض سيتم إرسال رسالة لك على هذا البريد فوراً.';
       const sent = await sendEmail({
         to: contact,
-        subject: `تم تسجيلك في قائمة افتتاح فضفض — كودك: ${personalCode}`,
-        title: 'أهلاً بك في فضفض',
+        subject:
+          (cfg.welcomeEmailSubject || '').trim() ||
+          `تم تسجيلك في فضفض!${personalCode && cfg.codesSystemEnabled !== false ? ` — كودك: ${personalCode}` : ''}`,
+        title: note ? `أهلاً ${note}، تم تسجيلك في فضفض!` : 'تم تسجيلك بنجاح في فضفض!',
         bodyLines: [
-          'تم حفظ بريدك بنجاح في قائمة الانتظار.',
+          ...bodyTemplate.split('\n').map((l) => l.trim()).filter(Boolean),
           `رقمك في الدور: #${position}`,
-          personalCode ? `كودك الخاص: ${personalCode} (احتفظ به — سنفعّله لك عند فتح الدور أو الدخول المبكر).` : '',
-          targetStr
-            ? `الموعد المحدد للافتتاح: ${targetStr}.`
-            : 'سنراسلك فوراً عند فتح الموقع للجميع.',
+          cfg.codesSystemEnabled !== false && personalCode
+            ? `كود التذكرة والدخول الخاص بك: ${personalCode}`
+            : '',
+          cfg.codesSystemEnabled !== false && savedFriendCode
+            ? `كودك الشخصي للصداقة في فضفض: #${savedFriendCode}`
+            : '',
+          targetStr ? `الموعد المحدد للافتتاح: ${targetStr}.` : '',
         ].filter(Boolean),
-        ctaText: cfg.ctaText || undefined,
-        ctaUrl: cfg.ctaUrl || undefined,
+        ctaText: shareUrl ? 'شارك رابطك مع أصدقائك' : cfg.ctaText || undefined,
+        ctaUrl: shareUrl || cfg.ctaUrl || undefined,
       });
       emailSent = sent.ok;
       if (!sent.ok && sent.error) emailError = sent.error;
+      updateWaitlistWelcomeEmailStatus(result.entry.id, emailSent, emailError || undefined);
+    } else if (!isAlreadyExisting && cfg.welcomeEmailEnabled !== false && !getEmailStatus().configured) {
+      updateWaitlistWelcomeEmailStatus(result.entry.id, false, 'خدمة Resend غير مفعّلة بعد');
     }
     res.json({
       ok: true,
@@ -1017,6 +1041,7 @@ async function startServer(): Promise<void> {
       alreadyRegistered: isAlreadyExisting,
       ...(result.message ? { message: result.message } : {}),
       code: personalCode,
+      ...(savedFriendCode ? { friendCode: savedFriendCode } : {}),
       position,
       unlocked: Boolean(result.linkedCode?.enabled),
       ...(emailError ? { emailError } : {}),
@@ -1049,8 +1074,8 @@ async function startServer(): Promise<void> {
       return;
     }
     const cfg = getLaunchConfig();
-    if (!cfg.earlyAccessEnabled) {
-      res.status(403).json({ ok: false, message: 'الدخول بالأكواد الخاصة متوقف حالياً.' });
+    if (!cfg.codesSystemEnabled || !cfg.earlyAccessEnabled) {
+      res.status(403).json({ ok: false, message: 'نظام الأكواد والدخول المبكر متوقف حالياً.' });
       return;
     }
     const rawCode = sanitizePlainText(req.body?.code, 32);
@@ -2038,6 +2063,7 @@ async function startServer(): Promise<void> {
       config: getLaunchConfig(),
       waitlist: listLaunchWaitlist(),
       codes: listLaunchAccessCodes(),
+      knownUsers: listKnownFriendCodeUsers(),
       emailStatus: getEmailStatus(),
     });
   });
@@ -2081,11 +2107,19 @@ async function startServer(): Promise<void> {
           : undefined,
       tickerText: typeof patch.tickerText === 'string' ? sanitizePlainText(patch.tickerText, 140) : undefined,
       showWaitlistCount: typeof patch.showWaitlistCount === 'boolean' ? patch.showWaitlistCount : undefined,
+      codesSystemEnabled: typeof patch.codesSystemEnabled === 'boolean' ? patch.codesSystemEnabled : undefined,
       earlyAccessEnabled: typeof patch.earlyAccessEnabled === 'boolean' ? patch.earlyAccessEnabled : undefined,
+      allowPersonalCodeUnlock:
+        typeof patch.allowPersonalCodeUnlock === 'boolean' ? patch.allowPersonalCodeUnlock : undefined,
       earlyAccessTitle: typeof patch.earlyAccessTitle === 'string' ? sanitizePlainText(patch.earlyAccessTitle, 80) : undefined,
       earlyAccessHint: typeof patch.earlyAccessHint === 'string' ? sanitizePlainText(patch.earlyAccessHint, 140) : undefined,
       vipWelcomeMessage: typeof patch.vipWelcomeMessage === 'string' ? sanitizePlainText(patch.vipWelcomeMessage, 180) : undefined,
       accessDeniedMessage: typeof patch.accessDeniedMessage === 'string' ? sanitizePlainText(patch.accessDeniedMessage, 180) : undefined,
+      welcomeEmailEnabled: typeof patch.welcomeEmailEnabled === 'boolean' ? patch.welcomeEmailEnabled : undefined,
+      welcomeEmailSubject:
+        typeof patch.welcomeEmailSubject === 'string' ? sanitizePlainText(patch.welcomeEmailSubject, 120) : undefined,
+      welcomeEmailBody:
+        typeof patch.welcomeEmailBody === 'string' ? String(patch.welcomeEmailBody).slice(0, 500) : undefined,
       socials: patch.socials && typeof patch.socials === 'object' ? patch.socials : undefined,
     });
     broadcastLaunchUpdate();
@@ -2094,6 +2128,7 @@ async function startServer(): Promise<void> {
       config,
       waitlist: listLaunchWaitlist(),
       codes: listLaunchAccessCodes(),
+      knownUsers: listKnownFriendCodeUsers(),
       emailStatus: getEmailStatus(),
     });
   });
@@ -2109,12 +2144,19 @@ async function startServer(): Promise<void> {
       maxUses: typeof b.maxUses === 'number' ? b.maxUses : 1,
       expiresAt: typeof b.expiresAt === 'number' && b.expiresAt > 0 ? b.expiresAt : null,
       waitlistId: typeof b.waitlistId === 'string' ? b.waitlistId.slice(0, 100) : undefined,
+      friendCode: typeof b.friendCode === 'string' ? b.friendCode : undefined,
     });
     if (!result.ok) {
       res.status(400).json(result);
       return;
     }
-    res.json({ ok: true, item: result.item, codes: listLaunchAccessCodes(), waitlist: listLaunchWaitlist() });
+    res.json({
+      ok: true,
+      item: result.item,
+      codes: listLaunchAccessCodes(),
+      waitlist: listLaunchWaitlist(),
+      knownUsers: listKnownFriendCodeUsers(),
+    });
   });
 
   app.patch('/api/admin/launch/codes/:code', requirePerm('launch'), (req, res) => {
@@ -2127,6 +2169,7 @@ async function startServer(): Promise<void> {
       enabled: typeof b.enabled === 'boolean' ? b.enabled : undefined,
       maxUses: typeof b.maxUses === 'number' ? b.maxUses : undefined,
       expiresAt: b.expiresAt === null || typeof b.expiresAt === 'number' ? b.expiresAt : undefined,
+      friendCode: typeof b.friendCode === 'string' ? b.friendCode : undefined,
       resetUses: Boolean(b.resetUses),
       bumpTokenVersion: Boolean(b.bumpTokenVersion),
     });
@@ -2134,13 +2177,24 @@ async function startServer(): Promise<void> {
       res.status(404).json(result);
       return;
     }
-    res.json({ ok: true, item: result.item, codes: listLaunchAccessCodes(), waitlist: listLaunchWaitlist() });
+    res.json({
+      ok: true,
+      item: result.item,
+      codes: listLaunchAccessCodes(),
+      waitlist: listLaunchWaitlist(),
+      knownUsers: listKnownFriendCodeUsers(),
+    });
   });
 
   app.delete('/api/admin/launch/codes/:code', requirePerm('launch'), (req, res) => {
     const code = String(req.params.code || '').slice(0, 32);
     const removed = deleteLaunchAccessCode(code);
-    res.json({ ok: removed, codes: listLaunchAccessCodes(), waitlist: listLaunchWaitlist() });
+    res.json({
+      ok: removed,
+      codes: listLaunchAccessCodes(),
+      waitlist: listLaunchWaitlist(),
+      knownUsers: listKnownFriendCodeUsers(),
+    });
   });
 
   app.post('/api/admin/launch/codes/sync', requirePerm('launch'), (req, res) => {
@@ -2156,7 +2210,64 @@ async function startServer(): Promise<void> {
       config: getLaunchConfig(),
       codes: listLaunchAccessCodes(),
       waitlist: listLaunchWaitlist(),
+      knownUsers: listKnownFriendCodeUsers(),
     });
+  });
+
+  app.post('/api/admin/launch/resend-welcome', requirePerm('launch'), async (req, res) => {
+    const emailStatus = getEmailStatus();
+    if (!emailStatus.configured) {
+      res.status(503).json({
+        ok: false,
+        message: 'خدمة البريد غير مفعّلة بعد. أضف RESEND_API_KEY و EMAIL_FROM في Hostless Secrets.',
+      });
+      return;
+    }
+    const id = typeof req.body?.id === 'string' ? req.body.id.slice(0, 100) : '';
+    const entry = listLaunchWaitlist().find((w) => (id && w.id === id));
+    const to = sanitizePlainText(entry?.contact || req.body?.to, 160).toLowerCase();
+    if (!isValidEmail(to)) {
+      res.status(400).json({ ok: false, message: 'عنوان البريد الإلكتروني غير صالح.' });
+      return;
+    }
+    const cfg = getLaunchConfig();
+    const code = entry?.code || sanitizePlainText(req.body?.code, 32).toUpperCase();
+    const friendCode = entry?.friendCode || normalizeFriendCodeStr(req.body?.friendCode || '');
+    const position = entry?.position || 1;
+    const name = entry?.note || sanitizePlainText(req.body?.label, 80);
+    const rawOrigin = typeof req.body?.origin === 'string' ? req.body.origin.trim() : '';
+    const baseUrl = (rawOrigin && sanitizeAdUrl(rawOrigin)) || (process.env.APP_URL || '').trim();
+    const refShare = friendCode || code;
+    const shareUrl =
+      baseUrl && refShare ? `${baseUrl.replace(/\/+$/, '')}/?ref=${encodeURIComponent(refShare)}` : undefined;
+    const bodyTemplate =
+      (cfg.welcomeEmailBody || '').trim() ||
+      'تم تسجيلك بنجاح في قائمة انتظار فضفض. عند افتتاح فضفض سيتم إرسال رسالة لك على هذا البريد فوراً.';
+    const sent = await sendEmail({
+      to,
+      subject:
+        (cfg.welcomeEmailSubject || '').trim() ||
+        `تم تسجيلك في فضفض!${code ? ` — كودك: ${code}` : ''}`,
+      title: name ? `أهلاً ${name}، تم تسجيلك في فضفض!` : 'تم تسجيلك بنجاح في فضفض!',
+      bodyLines: [
+        ...bodyTemplate.split('\n').map((l) => l.trim()).filter(Boolean),
+        `رقمك في الدور: #${position}`,
+        code ? `كود التذكرة الخاص بك: ${code}` : '',
+        friendCode ? `كودك الشخصي للصداقة في فضفض: #${friendCode}` : '',
+      ].filter(Boolean),
+      ctaText: shareUrl ? 'شارك رابطك مع أصدقائك' : undefined,
+      ctaUrl: shareUrl,
+    });
+    if (entry) updateWaitlistWelcomeEmailStatus(entry.id, sent.ok, sent.ok ? undefined : sent.error);
+    if (!sent.ok) {
+      res.status(502).json({
+        ok: false,
+        message: sent.error || 'فشل إرسال رسالة التأكيد.',
+        waitlist: listLaunchWaitlist(),
+      });
+      return;
+    }
+    res.json({ ok: true, id: sent.id, to, waitlist: listLaunchWaitlist() });
   });
 
   app.post('/api/admin/launch/invite-email', requirePerm('launch'), async (req, res) => {

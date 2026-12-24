@@ -19,6 +19,7 @@ import {
   Sparkles,
   Sun,
   Ticket,
+  UserPlus,
   X,
 } from 'lucide-react';
 import type {
@@ -175,6 +176,7 @@ export default function LaunchScreen({
   onOpenUpdates,
   onEnterPreviewDone,
   onAccessUnlocked,
+  userShortCode,
   isPreview = false,
 }: {
   config: LaunchPublicConfig;
@@ -184,18 +186,42 @@ export default function LaunchScreen({
   onOpenUpdates?: () => void;
   onEnterPreviewDone?: () => void;
   onAccessUnlocked?: (session: LaunchAccessSession) => void;
+  userShortCode?: string | null;
   isPreview?: boolean;
 }) {
   const [now, setNow] = useState(() => Date.now());
   const [contact, setContact] = useState('');
   const [note, setNote] = useState('');
+  const [friendCodeInput, setFriendCodeInput] = useState(() =>
+    (userShortCode || '').replace(/^#/, '').toUpperCase()
+  );
+  const [referredByInput, setReferredByInput] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      const ref = new URLSearchParams(window.location.search).get('ref');
+      return ref ? ref.replace(/^#/, '').trim().toUpperCase().slice(0, 24) : '';
+    } catch {
+      return '';
+    }
+  });
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [waitlistCount, setWaitlistCount] = useState(config.waitlistCount || 0);
   const [ticket, setTicket] = useState<StoredLaunchTicket | null>(() => getStoredLaunchTicket());
   const [ticketUnlocked, setTicketUnlocked] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedFriend, setCopiedFriend] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
+
+  const codesOn = config.codesSystemEnabled !== false;
+  const earlyAccessOn = codesOn && config.earlyAccessEnabled !== false;
+  const allowFriendUnlock = config.allowPersonalCodeUnlock !== false;
+
+  useEffect(() => {
+    if (userShortCode && !friendCodeInput) {
+      setFriendCodeInput(userShortCode.replace(/^#/, '').toUpperCase());
+    }
+  }, [userShortCode, friendCodeInput]);
 
   // Code lookup
   const [showLookup, setShowLookup] = useState(false);
@@ -316,10 +342,12 @@ export default function LaunchScreen({
     if (submitting || !contact.trim()) return;
     const cleanContact = contact.trim().toLowerCase();
     const cleanNote = note.trim();
+    const cleanFriendCode = friendCodeInput.replace(/^#/, '').trim().toUpperCase().slice(0, 16);
+    const cleanRef = referredByInput.replace(/^#/, '').trim().toUpperCase().slice(0, 24);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanContact)) {
       setFeedback({
         ok: false,
-        text: 'يرجى إدخال بريد إلكتروني صحيح (مثل: name@gmail.com) حتى نصدر لك كودك الخاص.',
+        text: 'يرجى إدخال بريد إلكتروني صحيح (مثل: name@gmail.com) حتى نصلك لحظة الافتتاح.',
       });
       return;
     }
@@ -329,19 +357,31 @@ export default function LaunchScreen({
       const res = await fetch('/api/launch/waitlist', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contact: cleanContact, note: cleanNote }),
+        body: JSON.stringify({
+          contact: cleanContact,
+          note: cleanNote,
+          friendCode: codesOn ? cleanFriendCode : '',
+          referredByCode: codesOn ? cleanRef : '',
+          origin: typeof window !== 'undefined' ? window.location.origin : '',
+        }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
         setFeedback({ ok: false, text: data.message || 'تعذر التسجيل حالياً.' });
         return;
       }
+      const savedFriend =
+        typeof data.friendCode === 'string' && data.friendCode.trim()
+          ? data.friendCode.replace(/^#/, '').toUpperCase()
+          : cleanFriendCode;
       const nextTicket: StoredLaunchTicket | null = data.code
         ? {
             code: String(data.code).toUpperCase(),
             contact: cleanContact,
             position: typeof data.position === 'number' && data.position > 0 ? data.position : 1,
             note: cleanNote,
+            ...(savedFriend ? { friendCode: savedFriend } : {}),
+            ...(cleanRef ? { referredByCode: cleanRef } : {}),
           }
         : null;
       if (nextTicket) {
@@ -350,12 +390,12 @@ export default function LaunchScreen({
         saveStoredLaunchTicket(nextTicket);
       }
       if (!data.alreadyRegistered) {
-        void submitCloudWaitlist(
-          cleanContact,
-          cleanNote,
-          nextTicket?.code,
-          nextTicket?.position
-        ).catch(() => {});
+        void submitCloudWaitlist(cleanContact, cleanNote, nextTicket?.code, nextTicket?.position, {
+          friendCode: savedFriend || undefined,
+          referredByCode: cleanRef || undefined,
+          welcomeEmailSent: Boolean(data.emailSent),
+          welcomeEmailError: typeof data.emailError === 'string' ? data.emailError : undefined,
+        }).catch(() => {});
       }
       setWaitlistCount(typeof data.waitlistCount === 'number' ? data.waitlistCount : waitlistCount + 1);
       setContact('');
@@ -363,10 +403,10 @@ export default function LaunchScreen({
       setFeedback({
         ok: true,
         text: data.alreadyRegistered
-          ? data.message || 'أنت مسجّل بالفعل — هذا هو كودك الخاص بالأسفل!'
+          ? data.message || 'أنت مسجّل بالفعل — سنراسلك عند افتتاح فضفض!'
           : data.emailSent
-          ? 'تم تسجيل بريدك وإصدار كودك الخاص وإرساله إلى بريدك!'
-          : 'تم تسجيل بريدك وإصدار كودك الخاص بنجاح! احتفظ به بالأسفل.',
+          ? 'تم تسجيلك بنجاح! وصلتك رسالة تأكيد على بريدك، وعند افتتاح فضفض سيتم إرسال رسالة لك فوراً.'
+          : 'تم تسجيلك بنجاح في قائمة الانتظار! عند افتتاح فضفض سيتم إرسال رسالة لك على بريدك.',
       });
     } catch {
       setFeedback({ ok: false, text: 'تعذر الاتصال بالخادم.' });
@@ -399,6 +439,10 @@ export default function LaunchScreen({
         code: String(data.code).toUpperCase(),
         contact: clean,
         position: typeof data.position === 'number' && data.position > 0 ? data.position : 1,
+        ...(typeof data.friendCode === 'string' && data.friendCode
+          ? { friendCode: String(data.friendCode).replace(/^#/, '').toUpperCase() }
+          : {}),
+        ...(typeof data.referralsCount === 'number' ? { referralsCount: data.referralsCount } : {}),
       };
       setTicket(nextTicket);
       setTicketUnlocked(Boolean(data.unlocked));
@@ -426,12 +470,23 @@ export default function LaunchScreen({
     } catch {}
   };
 
+  const handleCopyFriendCode = async (fc: string) => {
+    try {
+      await navigator.clipboard.writeText(`#${fc}`);
+      setCopiedFriend(true);
+      window.setTimeout(() => setCopiedFriend(false), 1800);
+    } catch {}
+  };
+
   const handleCopyShareLink = async () => {
     try {
-      const url = typeof window !== 'undefined' ? window.location.origin : '';
-      await navigator.clipboard.writeText(
-        `فضفض يستعد للانطلاق قريباً! سجّل بريدك واحصل على كودك الخاص:\n${url}`
-      );
+      const refCode = ticket?.friendCode || ticket?.code || '';
+      const base = typeof window !== 'undefined' ? window.location.origin : '';
+      const url = refCode ? `${base}/?ref=${encodeURIComponent(refCode)}` : base;
+      const line = ticket?.friendCode
+        ? `فضفض يستعد للانطلاق قريباً! سجّل عبر كودي الشخصي #${ticket.friendCode} وأضفني لما يفتح الموقع:`
+        : 'فضفض يستعد للانطلاق قريباً! سجّل بريدك واحصل على كودك الخاص:';
+      await navigator.clipboard.writeText(`${line}\n${url}`);
       setCopiedShare(true);
       window.setTimeout(() => setCopiedShare(false), 2000);
     } catch {}
@@ -475,7 +530,7 @@ export default function LaunchScreen({
         </button>
 
         <div className="flex items-center gap-2">
-          {config.earlyAccessEnabled !== false && (
+          {earlyAccessOn && (
             <button
               type="button"
               onClick={() => setShowAccessBox((prev) => !prev)}
@@ -685,7 +740,7 @@ export default function LaunchScreen({
           )}
 
           {/* Early Access Code Unlock Card */}
-          {config.earlyAccessEnabled !== false && showAccessBox && (
+          {earlyAccessOn && showAccessBox && (
             <div className="max-w-lg mx-auto rounded-2xl border border-[#dde3ee] dark:border-[#1e2a42] bg-white/90 dark:bg-[#111829]/90 backdrop-blur-md p-4 sm:p-5 text-right space-y-3 shadow-md animate-fadeIn">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold text-[#0f172a] dark:text-[#f8fafc]">
@@ -713,7 +768,7 @@ export default function LaunchScreen({
                   maxLength={24}
                   value={accessCodeInput}
                   onChange={(e) => setAccessCodeInput(e.target.value.toUpperCase())}
-                  placeholder="FDFD-XXXX"
+                  placeholder={allowFriendUnlock ? 'FDFD-XXXX أو #4821' : 'FDFD-XXXX'}
                   aria-label="كود الدخول الخاص"
                   className="flex-1 h-10 px-3.5 rounded-xl bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] text-sm font-mono font-bold tracking-wider uppercase focus:outline-none"
                 />
@@ -726,6 +781,11 @@ export default function LaunchScreen({
                   {redeeming ? 'جاري التحقق...' : 'فتح الموقع'}
                 </button>
               </div>
+              {allowFriendUnlock && (
+                <p className="text-[11px] text-[#64748b] dark:text-[#9aa7c2]">
+                  يمكنك التفعيل بكود التذكرة أو بكودك الشخصي للصداقة في فضفض إذا فعّلته الإدارة.
+                </p>
+              )}
               {accessError && (
                 <p className="text-xs font-bold text-red-600 dark:text-red-400" role="alert">
                   {accessError}
@@ -734,8 +794,8 @@ export default function LaunchScreen({
             </div>
           )}
 
-          {/* Personal Ticket Card (shown after registration or lookup) */}
-          {ticket && (
+          {/* Personal Ticket Card (shown when code system is enabled after registration or lookup) */}
+          {codesOn && ticket && (
             <div
               className={`max-w-lg mx-auto rounded-2xl border p-4 sm:p-5 text-right space-y-3 shadow-sm ${palette.ticketBorder}`}
             >
@@ -744,14 +804,27 @@ export default function LaunchScreen({
                   <Ticket className={`w-4 h-4 ${palette.iconAccent}`} />
                   <span>بطاقة الدور والكود الخاص بك</span>
                 </div>
-                <span className="px-2 py-0.5 rounded-md bg-white/80 dark:bg-[#0a0f1d]/80 border border-[#dde3ee] dark:border-[#1e2a42] font-mono text-[11px] font-bold">
-                  الدور #{ticket.position}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  {typeof ticket.referralsCount === 'number' && ticket.referralsCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-mono text-[11px] font-bold">
+                      {ticket.referralsCount} انضموا بكودك
+                    </span>
+                  )}
+                  <span className="px-2 py-0.5 rounded-md bg-white/80 dark:bg-[#0a0f1d]/80 border border-[#dde3ee] dark:border-[#1e2a42] font-mono text-[11px] font-bold">
+                    الدور #{ticket.position}
+                  </span>
+                </div>
               </div>
+
               <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-white/90 dark:bg-[#0a0f1d]/90 border border-[#dde3ee] dark:border-[#1e2a42]">
-                <span className="font-mono text-lg sm:text-2xl font-extrabold tracking-widest" dir="ltr">
-                  {ticket.code}
-                </span>
+                <div className="text-right min-w-0">
+                  <span className="block text-[10px] font-bold text-[#64748b] dark:text-[#9aa7c2]">
+                    كود التذكرة والدخول
+                  </span>
+                  <span className="font-mono text-lg sm:text-2xl font-extrabold tracking-widest" dir="ltr">
+                    {ticket.code}
+                  </span>
+                </div>
                 <button
                   type="button"
                   onClick={() => handleCopyCode(ticket.code)}
@@ -762,9 +835,38 @@ export default function LaunchScreen({
                   ) : (
                     <Copy className="w-3.5 h-3.5" />
                   )}
-                  <span>{copiedCode ? 'نُسخ!' : 'نسخ الكود'}</span>
+                  <span>{copiedCode ? 'نُسخ!' : 'نسخ'}</span>
                 </button>
               </div>
+
+              {ticket.friendCode && (
+                <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white/75 dark:bg-[#0a0f1d]/70 border border-[#dde3ee] dark:border-[#1e2a42]">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <UserPlus className={`w-4 h-4 shrink-0 ${palette.iconAccent}`} />
+                    <div className="min-w-0">
+                      <span className="block text-[10px] font-bold text-[#64748b] dark:text-[#9aa7c2]">
+                        كودك الشخصي في فضفض (يضيفونك منه ويدخلون بدعوتك)
+                      </span>
+                      <span className="font-mono text-sm font-extrabold" dir="ltr">
+                        #{ticket.friendCode}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyFriendCode(ticket.friendCode!)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#dde3ee] dark:border-[#1e2a42] text-[11px] font-bold cursor-pointer shrink-0"
+                  >
+                    {copiedFriend ? (
+                      <Check className="w-3 h-3 text-emerald-500" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
+                    <span>{copiedFriend ? 'نُسخ' : 'نسخ'}</span>
+                  </button>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <span className="text-[#475569] dark:text-[#cbd5e1] truncate" dir="ltr">
                   {ticket.contact}
@@ -780,14 +882,15 @@ export default function LaunchScreen({
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {config.earlyAccessEnabled !== false && (
+                {earlyAccessOn && (
                   <button
                     type="button"
                     disabled={redeeming}
                     onClick={() => {
-                      setAccessCodeInput(ticket.code);
+                      const codeToTry = allowFriendUnlock && ticket.friendCode ? ticket.friendCode : ticket.code;
+                      setAccessCodeInput(codeToTry);
                       setShowAccessBox(true);
-                      void handleRedeemCode(ticket.code);
+                      void handleRedeemCode(codeToTry);
                     }}
                     className={`flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50 ${palette.btnPrimary}`}
                   >
@@ -805,7 +908,7 @@ export default function LaunchScreen({
                   ) : (
                     <Share2 className="w-3.5 h-3.5" />
                   )}
-                  <span>{copiedShare ? 'تم نسخ رابط الدعوة' : 'شارك مع صديق'}</span>
+                  <span>{copiedShare ? 'تم نسخ رابطك!' : 'رابط دعوة أصدقائك'}</span>
                 </button>
               </div>
               {accessError && !showAccessBox && (
@@ -824,7 +927,11 @@ export default function LaunchScreen({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-[#0f172a] dark:text-[#f8fafc]">
                     <Bell className={`w-4 h-4 ${palette.iconAccent}`} />
-                    <span>سجّل بريدك واحصل على كودك الخاص</span>
+                    <span>
+                      {codesOn
+                        ? 'سجّل بريدك واحصل على كودك الخاص'
+                        : 'سجّل بريدك وسنراسلك لحظة الافتتاح'}
+                    </span>
                   </div>
                   {config.showWaitlistCount !== false && waitlistCount > 0 && (
                     <span
@@ -853,7 +960,7 @@ export default function LaunchScreen({
                     disabled={submitting || !contact.trim()}
                     className={`h-10 px-5 rounded-xl text-xs sm:text-sm font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap ${palette.btnPrimary}`}
                   >
-                    {submitting ? 'جاري...' : 'احصل على كودي'}
+                    {submitting ? 'جاري...' : codesOn ? 'احصل على كودي' : 'سجّلني الآن'}
                   </button>
                 </div>
                 <input
@@ -864,9 +971,33 @@ export default function LaunchScreen({
                   placeholder="اسمك أو لقبك (اختياري)"
                   className="w-full h-9 px-3.5 rounded-xl bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] text-xs focus:outline-none"
                 />
+                {codesOn && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      dir="ltr"
+                      maxLength={16}
+                      value={friendCodeInput}
+                      onChange={(e) => setFriendCodeInput(e.target.value.toUpperCase())}
+                      placeholder="كودك في فضفض #4821 (اختياري)"
+                      aria-label="كودك الشخصي في فضفض"
+                      className="w-full h-9 px-3 rounded-xl bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] text-[11px] font-mono uppercase focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      dir="ltr"
+                      maxLength={24}
+                      value={referredByInput}
+                      onChange={(e) => setReferredByInput(e.target.value.toUpperCase())}
+                      placeholder="كود صديق دعاك (اختياري)"
+                      aria-label="كود صديق دعاك"
+                      className="w-full h-9 px-3 rounded-xl bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] text-[11px] font-mono uppercase focus:outline-none"
+                    />
+                  </div>
+                )}
                 {feedback && (
                   <p
-                    className={`flex items-center gap-1.5 text-xs font-bold ${
+                    className={`flex items-center gap-1.5 text-xs font-bold leading-relaxed ${
                       feedback.ok
                         ? 'text-emerald-700 dark:text-emerald-300'
                         : 'text-red-600 dark:text-red-400'
@@ -879,60 +1010,64 @@ export default function LaunchScreen({
               </form>
 
               {/* Lookup existing code by email */}
-              {!showLookup ? (
-                <button
-                  type="button"
-                  onClick={() => setShowLookup(true)}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[#64748b] dark:text-[#9aa7c2] hover:text-[#0f172a] dark:hover:text-white cursor-pointer"
-                >
-                  <Search className="w-3.5 h-3.5" />
-                  <span>مسجّل مسبقاً؟ استرجع كودك ببريدك الإلكتروني</span>
-                </button>
-              ) : (
-                <form
-                  onSubmit={handleLookupCode}
-                  className="rounded-xl border border-[#dde3ee] dark:border-[#1e2a42] bg-white/80 dark:bg-[#111829]/80 p-3 flex flex-col sm:flex-row gap-2 text-right"
-                >
-                  <input
-                    type="email"
-                    dir="ltr"
-                    required
-                    value={lookupEmail}
-                    onChange={(e) => setLookupEmail(e.target.value)}
-                    placeholder="name@gmail.com"
-                    className="flex-1 h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] text-xs font-mono"
-                  />
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="submit"
-                      disabled={lookingUp}
-                      className={`h-9 px-3.5 rounded-lg text-xs font-bold cursor-pointer disabled:opacity-50 ${palette.btnPrimary}`}
-                    >
-                      {lookingUp ? 'يبحث...' : 'استرجاع'}
-                    </button>
+              {codesOn && (
+                <>
+                  {!showLookup ? (
                     <button
                       type="button"
-                      onClick={() => {
-                        setShowLookup(false);
-                        setLookupMsg(null);
-                      }}
-                      className="h-9 px-2.5 rounded-lg border border-[#dde3ee] dark:border-[#1e2a42] text-xs cursor-pointer"
+                      onClick={() => setShowLookup(true)}
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#64748b] dark:text-[#9aa7c2] hover:text-[#0f172a] dark:hover:text-white cursor-pointer"
                     >
-                      إلغاء
+                      <Search className="w-3.5 h-3.5" />
+                      <span>مسجّل مسبقاً؟ استرجع كودك ببريدك الإلكتروني</span>
                     </button>
-                  </div>
-                </form>
-              )}
-              {lookupMsg && (
-                <p
-                  className={`text-xs font-bold ${
-                    lookupMsg.ok
-                      ? 'text-emerald-700 dark:text-emerald-300'
-                      : 'text-red-600 dark:text-red-400'
-                  }`}
-                >
-                  {lookupMsg.text}
-                </p>
+                  ) : (
+                    <form
+                      onSubmit={handleLookupCode}
+                      className="rounded-xl border border-[#dde3ee] dark:border-[#1e2a42] bg-white/80 dark:bg-[#111829]/80 p-3 flex flex-col sm:flex-row gap-2 text-right"
+                    >
+                      <input
+                        type="email"
+                        dir="ltr"
+                        required
+                        value={lookupEmail}
+                        onChange={(e) => setLookupEmail(e.target.value)}
+                        placeholder="name@gmail.com"
+                        className="flex-1 h-9 px-3 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] text-xs font-mono"
+                      />
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="submit"
+                          disabled={lookingUp}
+                          className={`h-9 px-3.5 rounded-lg text-xs font-bold cursor-pointer disabled:opacity-50 ${palette.btnPrimary}`}
+                        >
+                          {lookingUp ? 'يبحث...' : 'استرجاع'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowLookup(false);
+                            setLookupMsg(null);
+                          }}
+                          className="h-9 px-2.5 rounded-lg border border-[#dde3ee] dark:border-[#1e2a42] text-xs cursor-pointer"
+                        >
+                          إلغاء
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                  {lookupMsg && (
+                    <p
+                      className={`text-xs font-bold ${
+                        lookupMsg.ok
+                          ? 'text-emerald-700 dark:text-emerald-300'
+                          : 'text-red-600 dark:text-red-400'
+                      }`}
+                    >
+                      {lookupMsg.text}
+                    </p>
+                  )}
+                </>
               )}
             </div>
           )}

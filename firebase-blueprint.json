@@ -37,10 +37,15 @@
         "tickerText": { "type": "string", "maxLength": 140 },
         "showWaitlistCount": { "type": "boolean" },
         "earlyAccessEnabled": { "type": "boolean" },
+        "codesSystemEnabled": { "type": "boolean" },
+        "allowPersonalCodeUnlock": { "type": "boolean" },
         "earlyAccessTitle": { "type": "string", "maxLength": 80 },
         "earlyAccessHint": { "type": "string", "maxLength": 140 },
         "vipWelcomeMessage": { "type": "string", "maxLength": 180 },
         "accessDeniedMessage": { "type": "string", "maxLength": 180 },
+        "welcomeEmailEnabled": { "type": "boolean" },
+        "welcomeEmailSubject": { "type": "string", "maxLength": 120 },
+        "welcomeEmailBody": { "type": "string", "maxLength": 500 },
         "socials": { "type": "object", "description": "Optional https social links." },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -117,7 +122,11 @@
         "contact": { "type": "string", "minLength": 3, "maxLength": 120 },
         "note": { "type": "string", "maxLength": 160 },
         "code": { "type": "string", "maxLength": 24 },
+        "friendCode": { "type": "string", "maxLength": 24 },
+        "referredByCode": { "type": "string", "maxLength": 24 },
         "position": { "type": "number" },
+        "welcomeEmailSent": { "type": "boolean" },
+        "welcomeEmailError": { "type": "string", "maxLength": 220 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["contact", "note", "createdAt"]
@@ -291,6 +300,8 @@
         "expiresAt": { "type": "number" },
         "lastUsedAt": { "type": "number" },
         "waitlistId": { "type": "string", "maxLength": 100 },
+        "friendCode": { "type": "string", "maxLength": 24 },
+        "userId": { "type": "string", "maxLength": 80 },
         "tokenVersion": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" }
       },

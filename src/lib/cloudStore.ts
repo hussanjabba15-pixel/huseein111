@@ -198,7 +198,9 @@ export async function fetchCloudLaunchConfig(): Promise<LaunchConfig | null> {
       accentTheme,
       tickerText: typeof d.tickerText === 'string' ? d.tickerText : '',
       showWaitlistCount: d.showWaitlistCount !== false,
+      codesSystemEnabled: d.codesSystemEnabled !== false,
       earlyAccessEnabled: d.earlyAccessEnabled !== false,
+      allowPersonalCodeUnlock: d.allowPersonalCodeUnlock !== false,
       earlyAccessTitle:
         typeof d.earlyAccessTitle === 'string' && d.earlyAccessTitle.trim()
           ? d.earlyAccessTitle
@@ -206,7 +208,7 @@ export async function fetchCloudLaunchConfig(): Promise<LaunchConfig | null> {
       earlyAccessHint:
         typeof d.earlyAccessHint === 'string'
           ? d.earlyAccessHint
-          : 'إذا وصلك كود دخول مبكر من الإدارة، أدخله هنا لفتح الموقع لك فوراً.',
+          : 'إذا وصلك كود دخول مبكر من الإدارة أو تملك كودك الشخصي المفعّل، أدخله هنا لفتح الموقع فوراً.',
       vipWelcomeMessage:
         typeof d.vipWelcomeMessage === 'string'
           ? d.vipWelcomeMessage
@@ -215,6 +217,15 @@ export async function fetchCloudLaunchConfig(): Promise<LaunchConfig | null> {
         typeof d.accessDeniedMessage === 'string'
           ? d.accessDeniedMessage
           : 'هذا الكود غير صحيح أو موقوف أو استُخدم الحد الأقصى المسموح.',
+      welcomeEmailEnabled: d.welcomeEmailEnabled !== false,
+      welcomeEmailSubject:
+        typeof d.welcomeEmailSubject === 'string' && d.welcomeEmailSubject.trim()
+          ? d.welcomeEmailSubject
+          : 'تم تسجيلك في فضفض!',
+      welcomeEmailBody:
+        typeof d.welcomeEmailBody === 'string' && d.welcomeEmailBody.trim()
+          ? d.welcomeEmailBody
+          : 'تم تسجيلك بنجاح في قائمة انتظار فضفض. عند افتتاح فضفض سيتم إرسال رسالة لك على هذا البريد فوراً.',
       socials: normalizeLaunchSocials(d.socials),
     };
   } catch (error) {
@@ -249,11 +260,18 @@ export async function saveCloudLaunchConfig(cfg: LaunchConfig): Promise<void> {
     accentTheme: VALID_LAUNCH_THEMES.includes(cfg.accentTheme) ? cfg.accentTheme : 'indigo',
     tickerText: clampStr(cfg.tickerText, 140),
     showWaitlistCount: cfg.showWaitlistCount !== false,
+    codesSystemEnabled: cfg.codesSystemEnabled !== false,
     earlyAccessEnabled: cfg.earlyAccessEnabled !== false,
+    allowPersonalCodeUnlock: cfg.allowPersonalCodeUnlock !== false,
     earlyAccessTitle: clampStr(cfg.earlyAccessTitle, 80) || 'عندك كود دخول خاص؟',
     earlyAccessHint: clampStr(cfg.earlyAccessHint, 140),
     vipWelcomeMessage: clampStr(cfg.vipWelcomeMessage, 180),
     accessDeniedMessage: clampStr(cfg.accessDeniedMessage, 180),
+    welcomeEmailEnabled: cfg.welcomeEmailEnabled !== false,
+    welcomeEmailSubject: clampStr(cfg.welcomeEmailSubject, 120) || 'تم تسجيلك في فضفض!',
+    welcomeEmailBody:
+      clampStr(cfg.welcomeEmailBody, 500) ||
+      'تم تسجيلك بنجاح في قائمة انتظار فضفض. عند افتتاح فضفض سيتم إرسال رسالة لك على هذا البريد فوراً.',
     socials: normalizeLaunchSocials(cfg.socials),
     updatedAt: serverTimestamp(),
   };
@@ -356,7 +374,13 @@ export async function submitCloudWaitlist(
   contact: string,
   note = '',
   code?: string,
-  position?: number
+  position?: number,
+  extra?: {
+    friendCode?: string;
+    referredByCode?: string;
+    welcomeEmailSent?: boolean;
+    welcomeEmailError?: string;
+  }
 ): Promise<string | null> {
   if (!isFirebaseEnabled || !db) return null;
   const id = sanitizeId(`wl-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, 'wl');
@@ -369,8 +393,20 @@ export async function submitCloudWaitlist(
     createdAt: serverTimestamp(),
   };
   if (code && code.trim()) payload.code = clampStr(code.toUpperCase(), 24);
+  if (extra?.friendCode && extra.friendCode.trim()) {
+    payload.friendCode = clampStr(extra.friendCode.replace(/^#/, '').toUpperCase(), 24);
+  }
+  if (extra?.referredByCode && extra.referredByCode.trim()) {
+    payload.referredByCode = clampStr(extra.referredByCode.replace(/^#/, '').toUpperCase(), 24);
+  }
   if (typeof position === 'number' && Number.isFinite(position) && position > 0) {
     payload.position = Math.floor(position);
+  }
+  if (typeof extra?.welcomeEmailSent === 'boolean') {
+    payload.welcomeEmailSent = extra.welcomeEmailSent;
+  }
+  if (extra?.welcomeEmailError) {
+    payload.welcomeEmailError = clampStr(extra.welcomeEmailError, 220);
   }
   try {
     await setDoc(doc(db, 'launchWaitlist', id), payload);
@@ -393,7 +429,15 @@ export async function fetchCloudWaitlist(): Promise<LaunchWaitlistEntry[]> {
         contact: typeof d.contact === 'string' ? d.contact : '',
         note: typeof d.note === 'string' ? d.note : '',
         code: typeof d.code === 'string' && d.code ? d.code : undefined,
+        friendCode: typeof d.friendCode === 'string' && d.friendCode ? d.friendCode : undefined,
+        referredByCode:
+          typeof d.referredByCode === 'string' && d.referredByCode ? d.referredByCode : undefined,
         position: typeof d.position === 'number' && d.position > 0 ? d.position : undefined,
+        welcomeEmailSent: typeof d.welcomeEmailSent === 'boolean' ? d.welcomeEmailSent : undefined,
+        welcomeEmailError:
+          typeof d.welcomeEmailError === 'string' && d.welcomeEmailError
+            ? d.welcomeEmailError
+            : undefined,
         createdAt: tsToMillis(d.createdAt),
       };
     });
@@ -436,6 +480,8 @@ export async function fetchCloudLaunchCodes(): Promise<LaunchAccessCode[]> {
         expiresAt: typeof d.expiresAt === 'number' && d.expiresAt > 0 ? d.expiresAt : null,
         lastUsedAt: typeof d.lastUsedAt === 'number' && d.lastUsedAt > 0 ? d.lastUsedAt : null,
         waitlistId: typeof d.waitlistId === 'string' && d.waitlistId ? d.waitlistId : undefined,
+        friendCode: typeof d.friendCode === 'string' && d.friendCode ? d.friendCode : undefined,
+        userId: typeof d.userId === 'string' && d.userId ? d.userId : undefined,
         tokenVersion: Math.max(1, Math.round(clampNum(d.tokenVersion, 1, 1000000, 1))),
         createdAt: tsToMillis(d.createdAt),
       };
@@ -462,6 +508,8 @@ export async function saveCloudLaunchCode(item: LaunchAccessCode): Promise<void>
     tokenVersion: Math.max(1, Math.round(clampNum(item.tokenVersion, 1, 1000000, 1))),
   };
   if (item.waitlistId) fields.waitlistId = clampStr(item.waitlistId, 100);
+  if (item.friendCode) fields.friendCode = clampStr(item.friendCode.replace(/^#/, '').toUpperCase(), 24);
+  if (item.userId) fields.userId = clampStr(item.userId, 80);
   try {
     const existingSnap = await getDoc(ref);
     if (existingSnap.exists()) {

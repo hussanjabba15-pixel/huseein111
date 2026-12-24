@@ -478,8 +478,8 @@ export default function App() {
       // Auto-redeem personal early-access magic link (?access=FDFD-XXXX)
       if (!magicAccessTriedRef.current && typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
-        const accessCode = params.get('access')?.trim().toUpperCase();
-        if (accessCode && accessCode.length >= 3) {
+        const accessCode = params.get('access')?.replace(/^#+/, '').trim().toUpperCase();
+        if (accessCode && accessCode.length >= 2) {
           magicAccessTriedRef.current = true;
           try {
             const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -813,6 +813,7 @@ export default function App() {
       <LaunchScreen
         config={launchConfig}
         theme={theme}
+        userShortCode={userShortCode}
         onToggleTheme={handleToggleTheme}
         onSecretAdminTrigger={handleOpenAdmin}
         onOpenUpdates={() => setUpdatesOpen(true)}
@@ -1015,6 +1016,7 @@ export default function App() {
             config={launchConfig}
             isPreview
             theme={theme}
+            userShortCode={userShortCode}
             onToggleTheme={handleToggleTheme}
             onOpenUpdates={() => setUpdatesOpen(true)}
             onEnterPreviewDone={() => setPreviewingLaunch(false)}

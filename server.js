@@ -1310,11 +1310,16 @@ function createDefaultLaunchConfig() {
     accentTheme: "indigo",
     tickerText: "",
     showWaitlistCount: true,
+    codesSystemEnabled: true,
     earlyAccessEnabled: true,
+    allowPersonalCodeUnlock: true,
     earlyAccessTitle: "\u0639\u0646\u062F\u0643 \u0643\u0648\u062F \u062F\u062E\u0648\u0644 \u062E\u0627\u0635\u061F",
-    earlyAccessHint: "\u0625\u0630\u0627 \u0648\u0635\u0644\u0643 \u0643\u0648\u062F \u062F\u062E\u0648\u0644 \u0645\u0628\u0643\u0631 \u0645\u0646 \u0627\u0644\u0625\u062F\u0627\u0631\u0629\u060C \u0623\u062F\u062E\u0644\u0647 \u0647\u0646\u0627 \u0644\u0641\u062A\u062D \u0627\u0644\u0645\u0648\u0642\u0639 \u0644\u0643 \u0641\u0648\u0631\u0627\u064B.",
+    earlyAccessHint: "\u0625\u0630\u0627 \u0648\u0635\u0644\u0643 \u0643\u0648\u062F \u062F\u062E\u0648\u0644 \u0645\u0628\u0643\u0631 \u0645\u0646 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0623\u0648 \u062A\u0645\u0644\u0643 \u0643\u0648\u062F\u0643 \u0627\u0644\u0634\u062E\u0635\u064A \u0627\u0644\u0645\u0641\u0639\u0651\u0644\u060C \u0623\u062F\u062E\u0644\u0647 \u0647\u0646\u0627 \u0644\u0641\u062A\u062D \u0627\u0644\u0645\u0648\u0642\u0639 \u0641\u0648\u0631\u0627\u064B.",
     vipWelcomeMessage: "\u062A\u0645 \u062A\u0641\u0639\u064A\u0644 \u062F\u062E\u0648\u0644\u0643 \u0627\u0644\u0645\u0628\u0643\u0631 \u0628\u0646\u062C\u0627\u062D \u2014 \u0623\u0647\u0644\u0627\u064B \u0628\u0643 \u0642\u0628\u0644 \u0627\u0644\u0627\u0641\u062A\u062A\u0627\u062D \u0627\u0644\u0631\u0633\u0645\u064A!",
     accessDeniedMessage: "\u0647\u0630\u0627 \u0627\u0644\u0643\u0648\u062F \u063A\u064A\u0631 \u0635\u062D\u064A\u062D \u0623\u0648 \u0645\u0648\u0642\u0648\u0641 \u0623\u0648 \u0627\u0633\u062A\u064F\u062E\u062F\u0645 \u0627\u0644\u062D\u062F \u0627\u0644\u0623\u0642\u0635\u0649 \u0627\u0644\u0645\u0633\u0645\u0648\u062D.",
+    welcomeEmailEnabled: true,
+    welcomeEmailSubject: "\u062A\u0645 \u062A\u0633\u062C\u064A\u0644\u0643 \u0641\u064A \u0641\u0636\u0641\u0636!",
+    welcomeEmailBody: "\u062A\u0645 \u062A\u0633\u062C\u064A\u0644\u0643 \u0628\u0646\u062C\u0627\u062D \u0641\u064A \u0642\u0627\u0626\u0645\u0629 \u0627\u0646\u062A\u0638\u0627\u0631 \u0641\u0636\u0641\u0636. \u0639\u0646\u062F \u0627\u0641\u062A\u062A\u0627\u062D \u0641\u0636\u0641\u0636 \u0633\u064A\u062A\u0645 \u0625\u0631\u0633\u0627\u0644 \u0631\u0633\u0627\u0644\u0629 \u0644\u0643 \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0628\u0631\u064A\u062F \u0641\u0648\u0631\u0627\u064B.",
     socials: { telegram: "", instagram: "", x: "", tiktok: "", whatsapp: "" }
   };
 }
@@ -1459,11 +1464,16 @@ function normalizeLaunchConfig(raw) {
     accentTheme,
     tickerText: typeof obj.tickerText === "string" ? obj.tickerText.replace(/[\r\n]+/g, " ").trim().slice(0, 140) : def.tickerText,
     showWaitlistCount: typeof obj.showWaitlistCount === "boolean" ? obj.showWaitlistCount : def.showWaitlistCount,
+    codesSystemEnabled: typeof obj.codesSystemEnabled === "boolean" ? obj.codesSystemEnabled : def.codesSystemEnabled,
     earlyAccessEnabled: typeof obj.earlyAccessEnabled === "boolean" ? obj.earlyAccessEnabled : def.earlyAccessEnabled,
+    allowPersonalCodeUnlock: typeof obj.allowPersonalCodeUnlock === "boolean" ? obj.allowPersonalCodeUnlock : def.allowPersonalCodeUnlock,
     earlyAccessTitle: typeof obj.earlyAccessTitle === "string" ? obj.earlyAccessTitle.replace(/[\r\n]+/g, " ").trim().slice(0, 80) || def.earlyAccessTitle : def.earlyAccessTitle,
     earlyAccessHint: typeof obj.earlyAccessHint === "string" ? obj.earlyAccessHint.replace(/[\r\n]+/g, " ").trim().slice(0, 140) : def.earlyAccessHint,
     vipWelcomeMessage: typeof obj.vipWelcomeMessage === "string" ? obj.vipWelcomeMessage.replace(/[\r\n]+/g, " ").trim().slice(0, 180) : def.vipWelcomeMessage,
     accessDeniedMessage: typeof obj.accessDeniedMessage === "string" ? obj.accessDeniedMessage.replace(/[\r\n]+/g, " ").trim().slice(0, 180) : def.accessDeniedMessage,
+    welcomeEmailEnabled: typeof obj.welcomeEmailEnabled === "boolean" ? obj.welcomeEmailEnabled : def.welcomeEmailEnabled,
+    welcomeEmailSubject: typeof obj.welcomeEmailSubject === "string" ? obj.welcomeEmailSubject.replace(/[\r\n]+/g, " ").trim().slice(0, 120) || def.welcomeEmailSubject : def.welcomeEmailSubject,
+    welcomeEmailBody: typeof obj.welcomeEmailBody === "string" ? obj.welcomeEmailBody.trim().slice(0, 500) || def.welcomeEmailBody : def.welcomeEmailBody,
     socials: obj.socials !== void 0 ? normalizeLaunchSocials(obj.socials) : def.socials
   };
 }
@@ -3343,7 +3353,11 @@ function generateUniqueLaunchCode() {
   return `FDFD-${crypto2.randomBytes(3).toString("hex").toUpperCase()}`;
 }
 function sanitizeLaunchCodeStr(raw) {
-  return raw.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 24);
+  return raw.trim().replace(/^#+/, "").toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 24);
+}
+function normalizeFriendCodeStr(raw) {
+  if (typeof raw !== "string") return "";
+  return raw.trim().replace(/^#+/, "").toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 16);
 }
 function getLaunchConfig() {
   if (!state.launchConfig) state.launchConfig = createDefaultLaunchConfig();
@@ -3390,11 +3404,18 @@ function updateLaunchConfig(patch) {
   if (patch.accentTheme !== void 0) cleanPatch.accentTheme = patch.accentTheme;
   if (typeof patch.tickerText === "string") cleanPatch.tickerText = patch.tickerText;
   if (typeof patch.showWaitlistCount === "boolean") cleanPatch.showWaitlistCount = patch.showWaitlistCount;
+  if (typeof patch.codesSystemEnabled === "boolean") cleanPatch.codesSystemEnabled = patch.codesSystemEnabled;
   if (typeof patch.earlyAccessEnabled === "boolean") cleanPatch.earlyAccessEnabled = patch.earlyAccessEnabled;
+  if (typeof patch.allowPersonalCodeUnlock === "boolean") {
+    cleanPatch.allowPersonalCodeUnlock = patch.allowPersonalCodeUnlock;
+  }
   if (typeof patch.earlyAccessTitle === "string") cleanPatch.earlyAccessTitle = patch.earlyAccessTitle;
   if (typeof patch.earlyAccessHint === "string") cleanPatch.earlyAccessHint = patch.earlyAccessHint;
   if (typeof patch.vipWelcomeMessage === "string") cleanPatch.vipWelcomeMessage = patch.vipWelcomeMessage;
   if (typeof patch.accessDeniedMessage === "string") cleanPatch.accessDeniedMessage = patch.accessDeniedMessage;
+  if (typeof patch.welcomeEmailEnabled === "boolean") cleanPatch.welcomeEmailEnabled = patch.welcomeEmailEnabled;
+  if (typeof patch.welcomeEmailSubject === "string") cleanPatch.welcomeEmailSubject = patch.welcomeEmailSubject;
+  if (typeof patch.welcomeEmailBody === "string") cleanPatch.welcomeEmailBody = patch.welcomeEmailBody;
   if (patch.socials && typeof patch.socials === "object") cleanPatch.socials = patch.socials;
   const targetChanged = typeof cleanPatch.targetAt === "number" && cleanPatch.targetAt !== current.targetAt;
   const next = normalizeLaunchConfig({
@@ -3421,22 +3442,66 @@ function getLaunchAccessCode(rawCode) {
   if (!Array.isArray(state.launchAccessCodes)) state.launchAccessCodes = [];
   return state.launchAccessCodes.find((c) => c.code.toUpperCase() === code) || null;
 }
+function getLaunchAccessCodeByAny(rawCode, allowFriendCode = true) {
+  const code = sanitizeLaunchCodeStr(rawCode);
+  if (!code) return null;
+  if (!Array.isArray(state.launchAccessCodes)) state.launchAccessCodes = [];
+  const direct = state.launchAccessCodes.find((c) => c.code.toUpperCase() === code);
+  if (direct) return direct;
+  if (!allowFriendCode) return null;
+  return state.launchAccessCodes.find(
+    (c) => c.friendCode && normalizeFriendCodeStr(c.friendCode) === code
+  ) || null;
+}
+function listKnownFriendCodeUsers() {
+  if (!Array.isArray(state.launchAccessCodes)) state.launchAccessCodes = [];
+  const byFriend = /* @__PURE__ */ new Map();
+  const byUserId = /* @__PURE__ */ new Map();
+  for (const c of state.launchAccessCodes) {
+    if (c.friendCode) byFriend.set(normalizeFriendCodeStr(c.friendCode), c);
+    if (c.userId) byUserId.set(c.userId, c);
+  }
+  return Object.values(state.users || {}).filter((u) => Boolean(u && u.shortCode)).sort((a, b) => (b.lastSeenAt || 0) - (a.lastSeenAt || 0)).slice(0, 60).map((u) => {
+    const sc = normalizeFriendCodeStr(u.shortCode);
+    const linked = byUserId.get(u.userId) || byFriend.get(sc);
+    return {
+      userId: u.userId,
+      shortCode: sc,
+      displayName: (u.displayName || "").trim(),
+      gender: u.gender || null,
+      unlocked: Boolean(linked?.enabled),
+      ...linked ? { code: linked.code } : {}
+    };
+  });
+}
 function createLaunchAccessCode(params) {
   if (!Array.isArray(state.launchAccessCodes)) state.launchAccessCodes = [];
   if (state.launchAccessCodes.length >= 500) {
     return { ok: false, message: "\u0648\u0635\u0644\u062A \u0644\u0644\u062D\u062F \u0627\u0644\u0623\u0642\u0635\u0649 \u0644\u0623\u0643\u0648\u0627\u062F \u0627\u0644\u062F\u062E\u0648\u0644 \u0627\u0644\u062E\u0627\u0635 (500 \u0643\u0648\u062F)." };
   }
+  const friendCode = normalizeFriendCodeStr(params.friendCode || "");
+  const matchedUser = friendCode ? findUserByShortCode(friendCode) : void 0;
+  const resolvedUserId = (params.userId || matchedUser?.userId || "").slice(0, 80);
   const desiredCode = params.code ? sanitizeLaunchCodeStr(params.code) : "";
   const code = desiredCode.length >= 3 ? desiredCode : generateUniqueLaunchCode();
   if (state.launchAccessCodes.some((c) => c.code.toUpperCase() === code)) {
     return { ok: false, message: "\u0647\u0630\u0627 \u0627\u0644\u0643\u0648\u062F \u0645\u0648\u062C\u0648\u062F \u0645\u0633\u0628\u0642\u0627\u064B. \u0627\u062E\u062A\u0631 \u0643\u0648\u062F\u0627\u064B \u0645\u062E\u062A\u0644\u0641\u0627\u064B." };
   }
+  if (friendCode && state.launchAccessCodes.some(
+    (c) => c.friendCode && normalizeFriendCodeStr(c.friendCode) === friendCode
+  )) {
+    return {
+      ok: false,
+      message: `\u0627\u0644\u0643\u0648\u062F \u0627\u0644\u0634\u062E\u0635\u064A #${friendCode} \u0645\u0631\u062A\u0628\u0637 \u0628\u0643\u0648\u062F \u062F\u062E\u0648\u0644 \u0622\u062E\u0631 \u0628\u0627\u0644\u0641\u0639\u0644. \u0639\u062F\u0651\u0644\u0647 \u0623\u0648 \u0641\u0639\u0651\u0644\u0647 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629.`
+    };
+  }
   const maxUsesRaw = Number(params.maxUses ?? 1);
   const maxUses = Number.isFinite(maxUsesRaw) ? Math.min(500, Math.max(1, Math.round(maxUsesRaw))) : 1;
   const expiresAt = typeof params.expiresAt === "number" && Number.isFinite(params.expiresAt) && params.expiresAt > 0 ? Math.floor(params.expiresAt) : null;
+  const autoLabel = String(params.label || "").replace(/[\r\n]+/g, " ").trim().slice(0, 80) || (matchedUser?.displayName ? `${matchedUser.displayName} (#${friendCode})` : "") || (friendCode ? `\u0645\u0633\u062A\u062E\u062F\u0645 #${friendCode}` : "");
   const item = {
     code,
-    label: String(params.label || "").replace(/[\r\n]+/g, " ").trim().slice(0, 80),
+    label: autoLabel,
     email: String(params.email || "").replace(/[\r\n]+/g, " ").trim().toLowerCase().slice(0, 120),
     note: String(params.note || "").replace(/[\r\n]+/g, " ").trim().slice(0, 160),
     enabled: params.enabled !== false,
@@ -3446,6 +3511,8 @@ function createLaunchAccessCode(params) {
     createdAt: Date.now(),
     lastUsedAt: null,
     ...params.waitlistId ? { waitlistId: params.waitlistId.slice(0, 100) } : {},
+    ...friendCode ? { friendCode } : {},
+    ...resolvedUserId ? { userId: resolvedUserId } : {},
     tokenVersion: 1
   };
   state.launchAccessCodes.unshift(item);
@@ -3465,6 +3532,23 @@ function updateLaunchAccessCode(rawCode, patch) {
   }
   if (typeof patch.note === "string") {
     item.note = patch.note.replace(/[\r\n]+/g, " ").trim().slice(0, 160);
+  }
+  if (typeof patch.friendCode === "string") {
+    const cleanFc = normalizeFriendCodeStr(patch.friendCode);
+    if (cleanFc) {
+      const clash = state.launchAccessCodes.find(
+        (c) => c.code.toUpperCase() !== item.code.toUpperCase() && c.friendCode && normalizeFriendCodeStr(c.friendCode) === cleanFc
+      );
+      if (clash) {
+        return { ok: false, message: `\u0627\u0644\u0643\u0648\u062F \u0627\u0644\u0634\u062E\u0635\u064A #${cleanFc} \u0645\u0633\u062A\u062E\u062F\u0645 \u0628\u0627\u0644\u0641\u0639\u0644 \u0641\u064A \u0643\u0648\u062F \u0622\u062E\u0631.` };
+      }
+      item.friendCode = cleanFc;
+      const u = findUserByShortCode(cleanFc);
+      if (u) item.userId = u.userId;
+    } else {
+      delete item.friendCode;
+      delete item.userId;
+    }
   }
   if (typeof patch.enabled === "boolean") {
     if (!patch.enabled && item.enabled) {
@@ -3524,6 +3608,8 @@ function upsertLaunchCodesFromCloud(codes, waitlist = [], cloudConfig) {
       createdAt: typeof raw.createdAt === "number" && raw.createdAt > 0 ? raw.createdAt : Date.now(),
       lastUsedAt: typeof raw.lastUsedAt === "number" && raw.lastUsedAt > 0 ? raw.lastUsedAt : null,
       ...raw.waitlistId ? { waitlistId: String(raw.waitlistId).slice(0, 100) } : {},
+      ...raw.friendCode ? { friendCode: normalizeFriendCodeStr(raw.friendCode) } : {},
+      ...raw.userId ? { userId: String(raw.userId).slice(0, 80) } : {},
       tokenVersion: Math.max(1, Math.round(Number(raw.tokenVersion) || 1))
     };
     codeMap.set(code, next);
@@ -3546,11 +3632,22 @@ function upsertLaunchCodesFromCloud(codes, waitlist = [], cloudConfig) {
         note: String(raw.note || "").slice(0, 160),
         createdAt: typeof raw.createdAt === "number" && raw.createdAt > 0 ? raw.createdAt : Date.now(),
         ...raw.code ? { code: sanitizeLaunchCodeStr(String(raw.code)) } : {},
-        ...typeof raw.position === "number" && raw.position > 0 ? { position: Math.floor(raw.position) } : {}
+        ...raw.friendCode ? { friendCode: normalizeFriendCodeStr(raw.friendCode) } : {},
+        ...raw.referredByCode ? { referredByCode: sanitizeLaunchCodeStr(String(raw.referredByCode)) } : {},
+        ...typeof raw.position === "number" && raw.position > 0 ? { position: Math.floor(raw.position) } : {},
+        ...typeof raw.welcomeEmailSent === "boolean" ? { welcomeEmailSent: raw.welcomeEmailSent } : {},
+        ...typeof raw.welcomeEmailError === "string" && raw.welcomeEmailError ? { welcomeEmailError: raw.welcomeEmailError.slice(0, 220) } : {}
       });
       waitlistMerged += 1;
-    } else if (!prev.code && raw.code) {
-      prev.code = sanitizeLaunchCodeStr(String(raw.code));
+    } else {
+      if (!prev.code && raw.code) prev.code = sanitizeLaunchCodeStr(String(raw.code));
+      if (!prev.friendCode && raw.friendCode) prev.friendCode = normalizeFriendCodeStr(raw.friendCode);
+      if (!prev.referredByCode && raw.referredByCode) {
+        prev.referredByCode = sanitizeLaunchCodeStr(String(raw.referredByCode));
+      }
+      if (prev.welcomeEmailSent === void 0 && typeof raw.welcomeEmailSent === "boolean") {
+        prev.welcomeEmailSent = raw.welcomeEmailSent;
+      }
     }
   }
   state.launchWaitlist = Array.from(wlByEmail.values()).sort((a, b) => b.createdAt - a.createdAt);
@@ -3583,11 +3680,12 @@ function verifyLaunchPassToken(token) {
   } catch {
     return null;
   }
+  const cfg = getLaunchConfig();
+  if (!cfg.codesSystemEnabled || !cfg.earlyAccessEnabled) return null;
   const record = getLaunchAccessCode(code);
   if (!record || !record.enabled) return null;
   if (record.expiresAt && Date.now() > record.expiresAt) return null;
   if ((record.tokenVersion || 1) !== ver) return null;
-  const cfg = getLaunchConfig();
   return {
     code: record.code,
     label: record.label,
@@ -3596,12 +3694,15 @@ function verifyLaunchPassToken(token) {
 }
 function redeemLaunchAccessCode(rawCode, existingToken) {
   const cfg = getLaunchConfig();
+  if (!cfg.codesSystemEnabled || !cfg.earlyAccessEnabled) {
+    return { ok: false, message: "\u0646\u0638\u0627\u0645 \u0623\u0643\u0648\u0627\u062F \u0627\u0644\u062F\u062E\u0648\u0644 \u0627\u0644\u062E\u0627\u0635 \u0645\u062A\u0648\u0642\u0641 \u062D\u0627\u0644\u064A\u0627\u064B." };
+  }
   const deniedMsg = cfg.accessDeniedMessage || "\u0647\u0630\u0627 \u0627\u0644\u0643\u0648\u062F \u063A\u064A\u0631 \u0635\u062D\u064A\u062D \u0623\u0648 \u0645\u0648\u0642\u0648\u0641 \u0623\u0648 \u0627\u0633\u062A\u064F\u062E\u062F\u0645 \u0627\u0644\u062D\u062F \u0627\u0644\u0623\u0642\u0635\u0649 \u0627\u0644\u0645\u0633\u0645\u0648\u062D.";
   const code = sanitizeLaunchCodeStr(rawCode);
   if (code.length < 3) {
     return { ok: false, message: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0643\u0648\u062F \u062F\u062E\u0648\u0644 \u0635\u062D\u064A\u062D." };
   }
-  const record = getLaunchAccessCode(code);
+  const record = getLaunchAccessCodeByAny(code, cfg.allowPersonalCodeUnlock !== false);
   if (!record || !record.enabled) {
     return { ok: false, message: deniedMsg };
   }
@@ -3627,7 +3728,7 @@ function redeemLaunchAccessCode(rawCode, existingToken) {
   logSecurityEvent({
     type: "LAUNCH_CODE_USED",
     severity: "info",
-    summary: `\u062F\u062E\u0648\u0644 \u062E\u0627\u0635 \u0628\u0643\u0648\u062F ${record.code}${record.label ? ` (${record.label})` : ""} [${record.usesCount}/${record.maxUses}]`
+    summary: `\u062F\u062E\u0648\u0644 \u062E\u0627\u0635 \u0628\u0643\u0648\u062F ${record.code}${record.friendCode ? ` (#${record.friendCode})` : ""}${record.label ? ` (${record.label})` : ""} [${record.usesCount}/${record.maxUses}]`
   });
   const token = signLaunchPass(record.code, record.tokenVersion || 1);
   return {
@@ -3643,9 +3744,16 @@ function listLaunchWaitlist() {
   if (!Array.isArray(state.launchAccessCodes)) state.launchAccessCodes = [];
   const codeByStr = /* @__PURE__ */ new Map();
   const codeByEmail = /* @__PURE__ */ new Map();
+  const codeByFriend = /* @__PURE__ */ new Map();
   for (const c of state.launchAccessCodes) {
     codeByStr.set(c.code.toUpperCase(), c);
     if (c.email) codeByEmail.set(c.email.toLowerCase(), c);
+    if (c.friendCode) codeByFriend.set(normalizeFriendCodeStr(c.friendCode), c);
+  }
+  const refCounts = /* @__PURE__ */ new Map();
+  for (const entry of state.launchWaitlist) {
+    const ref = entry.referredByCode ? sanitizeLaunchCodeStr(entry.referredByCode) : "";
+    if (ref) refCounts.set(ref, (refCounts.get(ref) || 0) + 1);
   }
   const sortedAsc = [...state.launchWaitlist].sort((a, b) => a.createdAt - b.createdAt);
   const posById = /* @__PURE__ */ new Map();
@@ -3653,10 +3761,17 @@ function listLaunchWaitlist() {
     posById.set(entry.id, entry.position && entry.position > 0 ? entry.position : idx + 1);
   });
   return [...state.launchWaitlist].sort((a, b) => b.createdAt - a.createdAt).map((entry) => {
-    const linked = entry.code && codeByStr.get(entry.code.toUpperCase()) || codeByEmail.get(entry.contact.toLowerCase());
+    const cleanFriend = normalizeFriendCodeStr(entry.friendCode || "");
+    const linked = entry.code && codeByStr.get(entry.code.toUpperCase()) || cleanFriend && codeByFriend.get(cleanFriend) || codeByEmail.get(entry.contact.toLowerCase());
+    const resolvedCode = entry.code || linked?.code;
+    const resolvedFriend = cleanFriend || linked?.friendCode || "";
+    const countA = resolvedCode ? refCounts.get(resolvedCode.toUpperCase()) || 0 : 0;
+    const countB = resolvedFriend && resolvedFriend !== (resolvedCode || "").toUpperCase() ? refCounts.get(resolvedFriend) || 0 : 0;
     return {
       ...entry,
-      code: entry.code || linked?.code,
+      code: resolvedCode,
+      ...resolvedFriend ? { friendCode: resolvedFriend } : {},
+      referralsCount: countA + countB,
       position: posById.get(entry.id) || 1,
       unlocked: Boolean(linked?.enabled)
     };
@@ -3670,11 +3785,22 @@ function lookupWaitlistCodeByEmail(rawEmail) {
   return {
     found: true,
     code: match.code,
+    ...match.friendCode ? { friendCode: match.friendCode } : {},
+    referralsCount: match.referralsCount || 0,
     position: match.position || 1,
     unlocked: Boolean(match.unlocked)
   };
 }
-function addLaunchWaitlistEntry(contactRaw, noteRaw = "") {
+function updateWaitlistWelcomeEmailStatus(id, sent, error) {
+  if (!Array.isArray(state.launchWaitlist)) return;
+  const entry = state.launchWaitlist.find((x) => x.id === id);
+  if (!entry) return;
+  entry.welcomeEmailSent = sent;
+  if (error) entry.welcomeEmailError = error.slice(0, 220);
+  else delete entry.welcomeEmailError;
+  persistStore();
+}
+function addLaunchWaitlistEntry(contactRaw, noteRaw = "", friendCodeRaw = "", referredByCodeRaw = "") {
   if (!Array.isArray(state.launchWaitlist)) state.launchWaitlist = [];
   if (!Array.isArray(state.launchAccessCodes)) state.launchAccessCodes = [];
   if (state.launchWaitlist.length >= 500) {
@@ -3685,10 +3811,22 @@ function addLaunchWaitlistEntry(contactRaw, noteRaw = "") {
     return { ok: false, message: "\u0623\u062F\u062E\u0644 \u0628\u0631\u064A\u062F\u0627\u064B \u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A\u0627\u064B \u0635\u062D\u064A\u062D\u0627\u064B \u0644\u0644\u062A\u0646\u0628\u064A\u0647." };
   }
   const note = noteRaw.replace(/[\r\n]+/g, " ").trim().slice(0, 160);
+  const friendCode = normalizeFriendCodeStr(friendCodeRaw);
+  const rawRef = sanitizeLaunchCodeStr(referredByCodeRaw);
   const existing = state.launchWaitlist.find(
     (x) => x.contact.toLowerCase() === contact.toLowerCase()
   );
   if (existing) {
+    if (friendCode && !existing.friendCode) {
+      existing.friendCode = friendCode;
+      const linked = existing.code ? getLaunchAccessCode(existing.code) : null;
+      if (linked && !linked.friendCode) {
+        linked.friendCode = friendCode;
+        const u = findUserByShortCode(friendCode);
+        if (u) linked.userId = u.userId;
+      }
+      persistStore();
+    }
     if (!existing.code) {
       const code2 = generateUniqueLaunchCode();
       existing.code = code2;
@@ -3699,7 +3837,8 @@ function addLaunchWaitlistEntry(contactRaw, noteRaw = "") {
         note: "\u0643\u0648\u062F \u062A\u0644\u0642\u0627\u0626\u064A \u0645\u0646 \u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0627\u0646\u062A\u0638\u0627\u0631",
         enabled: false,
         maxUses: 1,
-        waitlistId: existing.id
+        waitlistId: existing.id,
+        friendCode: existing.friendCode
       });
       persistStore();
       return {
@@ -3718,26 +3857,40 @@ function addLaunchWaitlistEntry(contactRaw, noteRaw = "") {
   }
   const position = state.launchWaitlist.length + 1;
   const code = generateUniqueLaunchCode();
+  const referredByCode = rawRef && rawRef !== code && rawRef !== friendCode ? rawRef : "";
   const entry = {
     id: `wl-${Date.now()}-${crypto2.randomBytes(3).toString("hex")}`,
     contact,
     note,
     code,
+    ...friendCode ? { friendCode } : {},
+    ...referredByCode ? { referredByCode } : {},
     position,
     createdAt: Date.now()
   };
   state.launchWaitlist.unshift(entry);
-  const createdCode = createLaunchAccessCode({
-    code,
-    label: note || contact.split("@")[0],
-    email: contact,
-    note: "\u0643\u0648\u062F \u062A\u0644\u0642\u0627\u0626\u064A \u0645\u0646 \u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0627\u0646\u062A\u0638\u0627\u0631",
-    enabled: false,
-    maxUses: 1,
-    waitlistId: entry.id
-  });
+  const existingCodeByFriend = friendCode ? state.launchAccessCodes.find(
+    (c) => c.friendCode && normalizeFriendCodeStr(c.friendCode) === friendCode
+  ) : void 0;
+  let linkedCode = existingCodeByFriend;
+  if (!linkedCode) {
+    const createdCode = createLaunchAccessCode({
+      code,
+      label: note || contact.split("@")[0],
+      email: contact,
+      note: "\u0643\u0648\u062F \u062A\u0644\u0642\u0627\u0626\u064A \u0645\u0646 \u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0627\u0646\u062A\u0638\u0627\u0631",
+      enabled: false,
+      maxUses: 1,
+      waitlistId: entry.id,
+      friendCode
+    });
+    linkedCode = createdCode.item;
+  } else {
+    entry.code = linkedCode.code;
+    if (!linkedCode.email) linkedCode.email = contact.toLowerCase();
+  }
   persistStore();
-  return { ok: true, entry, linkedCode: createdCode.item };
+  return { ok: true, entry, linkedCode };
 }
 function deleteLaunchWaitlistEntry(id) {
   if (!Array.isArray(state.launchWaitlist)) return false;
@@ -4453,6 +4606,10 @@ async function startServer() {
     }
     const contact = sanitizePlainText(req.body?.contact, 120).toLowerCase();
     const note = sanitizePlainText(req.body?.note, 160);
+    const friendCode = normalizeFriendCodeStr(req.body?.friendCode || "");
+    const referredByCode = sanitizePlainText(req.body?.referredByCode, 32).replace(/^#+/, "").toUpperCase();
+    const rawOrigin = typeof req.body?.origin === "string" ? req.body.origin.trim() : "";
+    const baseUrl = rawOrigin && sanitizeAdUrl(rawOrigin) || (process.env.APP_URL || "").trim();
     if (!isValidEmail(contact)) {
       res.status(400).json({
         ok: false,
@@ -4460,17 +4617,18 @@ async function startServer() {
       });
       return;
     }
-    const result = addLaunchWaitlistEntry(contact, note);
+    const result = addLaunchWaitlistEntry(contact, note, friendCode, referredByCode);
     if (!result.ok || !result.entry) {
       res.status(400).json(result);
       return;
     }
     const personalCode = result.entry.code || result.linkedCode?.code || "";
+    const savedFriendCode = result.entry.friendCode || result.linkedCode?.friendCode || "";
     const position = result.entry.position || listLaunchWaitlist().length;
     const isAlreadyExisting = Boolean(result.message);
     let emailSent = false;
     let emailError = "";
-    if (!isAlreadyExisting && getEmailStatus().configured) {
+    if (!isAlreadyExisting && cfg.welcomeEmailEnabled !== false && getEmailStatus().configured) {
       const targetStr = (() => {
         try {
           return new Intl.DateTimeFormat("ar-IQ", {
@@ -4484,21 +4642,28 @@ async function startServer() {
           return "";
         }
       })();
+      const refShareCode = savedFriendCode || personalCode;
+      const shareUrl = baseUrl && refShareCode && cfg.codesSystemEnabled !== false ? `${baseUrl.replace(/\/+$/, "")}/?ref=${encodeURIComponent(refShareCode)}` : void 0;
+      const bodyTemplate = (cfg.welcomeEmailBody || "").trim() || "\u062A\u0645 \u062A\u0633\u062C\u064A\u0644\u0643 \u0628\u0646\u062C\u0627\u062D \u0641\u064A \u0642\u0627\u0626\u0645\u0629 \u0627\u0646\u062A\u0638\u0627\u0631 \u0641\u0636\u0641\u0636. \u0639\u0646\u062F \u0627\u0641\u062A\u062A\u0627\u062D \u0641\u0636\u0641\u0636 \u0633\u064A\u062A\u0645 \u0625\u0631\u0633\u0627\u0644 \u0631\u0633\u0627\u0644\u0629 \u0644\u0643 \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0628\u0631\u064A\u062F \u0641\u0648\u0631\u0627\u064B.";
       const sent = await sendEmail({
         to: contact,
-        subject: `\u062A\u0645 \u062A\u0633\u062C\u064A\u0644\u0643 \u0641\u064A \u0642\u0627\u0626\u0645\u0629 \u0627\u0641\u062A\u062A\u0627\u062D \u0641\u0636\u0641\u0636 \u2014 \u0643\u0648\u062F\u0643: ${personalCode}`,
-        title: "\u0623\u0647\u0644\u0627\u064B \u0628\u0643 \u0641\u064A \u0641\u0636\u0641\u0636",
+        subject: (cfg.welcomeEmailSubject || "").trim() || `\u062A\u0645 \u062A\u0633\u062C\u064A\u0644\u0643 \u0641\u064A \u0641\u0636\u0641\u0636!${personalCode && cfg.codesSystemEnabled !== false ? ` \u2014 \u0643\u0648\u062F\u0643: ${personalCode}` : ""}`,
+        title: note ? `\u0623\u0647\u0644\u0627\u064B ${note}\u060C \u062A\u0645 \u062A\u0633\u062C\u064A\u0644\u0643 \u0641\u064A \u0641\u0636\u0641\u0636!` : "\u062A\u0645 \u062A\u0633\u062C\u064A\u0644\u0643 \u0628\u0646\u062C\u0627\u062D \u0641\u064A \u0641\u0636\u0641\u0636!",
         bodyLines: [
-          "\u062A\u0645 \u062D\u0641\u0638 \u0628\u0631\u064A\u062F\u0643 \u0628\u0646\u062C\u0627\u062D \u0641\u064A \u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0627\u0646\u062A\u0638\u0627\u0631.",
+          ...bodyTemplate.split("\n").map((l) => l.trim()).filter(Boolean),
           `\u0631\u0642\u0645\u0643 \u0641\u064A \u0627\u0644\u062F\u0648\u0631: #${position}`,
-          personalCode ? `\u0643\u0648\u062F\u0643 \u0627\u0644\u062E\u0627\u0635: ${personalCode} (\u0627\u062D\u062A\u0641\u0638 \u0628\u0647 \u2014 \u0633\u0646\u0641\u0639\u0651\u0644\u0647 \u0644\u0643 \u0639\u0646\u062F \u0641\u062A\u062D \u0627\u0644\u062F\u0648\u0631 \u0623\u0648 \u0627\u0644\u062F\u062E\u0648\u0644 \u0627\u0644\u0645\u0628\u0643\u0631).` : "",
-          targetStr ? `\u0627\u0644\u0645\u0648\u0639\u062F \u0627\u0644\u0645\u062D\u062F\u062F \u0644\u0644\u0627\u0641\u062A\u062A\u0627\u062D: ${targetStr}.` : "\u0633\u0646\u0631\u0627\u0633\u0644\u0643 \u0641\u0648\u0631\u0627\u064B \u0639\u0646\u062F \u0641\u062A\u062D \u0627\u0644\u0645\u0648\u0642\u0639 \u0644\u0644\u062C\u0645\u064A\u0639."
+          cfg.codesSystemEnabled !== false && personalCode ? `\u0643\u0648\u062F \u0627\u0644\u062A\u0630\u0643\u0631\u0629 \u0648\u0627\u0644\u062F\u062E\u0648\u0644 \u0627\u0644\u062E\u0627\u0635 \u0628\u0643: ${personalCode}` : "",
+          cfg.codesSystemEnabled !== false && savedFriendCode ? `\u0643\u0648\u062F\u0643 \u0627\u0644\u0634\u062E\u0635\u064A \u0644\u0644\u0635\u062F\u0627\u0642\u0629 \u0641\u064A \u0641\u0636\u0641\u0636: #${savedFriendCode}` : "",
+          targetStr ? `\u0627\u0644\u0645\u0648\u0639\u062F \u0627\u0644\u0645\u062D\u062F\u062F \u0644\u0644\u0627\u0641\u062A\u062A\u0627\u062D: ${targetStr}.` : ""
         ].filter(Boolean),
-        ctaText: cfg.ctaText || void 0,
-        ctaUrl: cfg.ctaUrl || void 0
+        ctaText: shareUrl ? "\u0634\u0627\u0631\u0643 \u0631\u0627\u0628\u0637\u0643 \u0645\u0639 \u0623\u0635\u062F\u0642\u0627\u0626\u0643" : cfg.ctaText || void 0,
+        ctaUrl: shareUrl || cfg.ctaUrl || void 0
       });
       emailSent = sent.ok;
       if (!sent.ok && sent.error) emailError = sent.error;
+      updateWaitlistWelcomeEmailStatus(result.entry.id, emailSent, emailError || void 0);
+    } else if (!isAlreadyExisting && cfg.welcomeEmailEnabled !== false && !getEmailStatus().configured) {
+      updateWaitlistWelcomeEmailStatus(result.entry.id, false, "\u062E\u062F\u0645\u0629 Resend \u063A\u064A\u0631 \u0645\u0641\u0639\u0651\u0644\u0629 \u0628\u0639\u062F");
     }
     res.json({
       ok: true,
@@ -4507,6 +4672,7 @@ async function startServer() {
       alreadyRegistered: isAlreadyExisting,
       ...result.message ? { message: result.message } : {},
       code: personalCode,
+      ...savedFriendCode ? { friendCode: savedFriendCode } : {},
       position,
       unlocked: Boolean(result.linkedCode?.enabled),
       ...emailError ? { emailError } : {}
@@ -4537,8 +4703,8 @@ async function startServer() {
       return;
     }
     const cfg = getLaunchConfig();
-    if (!cfg.earlyAccessEnabled) {
-      res.status(403).json({ ok: false, message: "\u0627\u0644\u062F\u062E\u0648\u0644 \u0628\u0627\u0644\u0623\u0643\u0648\u0627\u062F \u0627\u0644\u062E\u0627\u0635\u0629 \u0645\u062A\u0648\u0642\u0641 \u062D\u0627\u0644\u064A\u0627\u064B." });
+    if (!cfg.codesSystemEnabled || !cfg.earlyAccessEnabled) {
+      res.status(403).json({ ok: false, message: "\u0646\u0638\u0627\u0645 \u0627\u0644\u0623\u0643\u0648\u0627\u062F \u0648\u0627\u0644\u062F\u062E\u0648\u0644 \u0627\u0644\u0645\u0628\u0643\u0631 \u0645\u062A\u0648\u0642\u0641 \u062D\u0627\u0644\u064A\u0627\u064B." });
       return;
     }
     const rawCode = sanitizePlainText(req.body?.code, 32);
@@ -5439,6 +5605,7 @@ async function startServer() {
       config: getLaunchConfig(),
       waitlist: listLaunchWaitlist(),
       codes: listLaunchAccessCodes(),
+      knownUsers: listKnownFriendCodeUsers(),
       emailStatus: getEmailStatus()
     });
   });
@@ -5469,11 +5636,16 @@ async function startServer() {
       accentTheme: patch.accentTheme === "indigo" || patch.accentTheme === "emerald" || patch.accentTheme === "amber" || patch.accentTheme === "sky" || patch.accentTheme === "rose" ? patch.accentTheme : void 0,
       tickerText: typeof patch.tickerText === "string" ? sanitizePlainText(patch.tickerText, 140) : void 0,
       showWaitlistCount: typeof patch.showWaitlistCount === "boolean" ? patch.showWaitlistCount : void 0,
+      codesSystemEnabled: typeof patch.codesSystemEnabled === "boolean" ? patch.codesSystemEnabled : void 0,
       earlyAccessEnabled: typeof patch.earlyAccessEnabled === "boolean" ? patch.earlyAccessEnabled : void 0,
+      allowPersonalCodeUnlock: typeof patch.allowPersonalCodeUnlock === "boolean" ? patch.allowPersonalCodeUnlock : void 0,
       earlyAccessTitle: typeof patch.earlyAccessTitle === "string" ? sanitizePlainText(patch.earlyAccessTitle, 80) : void 0,
       earlyAccessHint: typeof patch.earlyAccessHint === "string" ? sanitizePlainText(patch.earlyAccessHint, 140) : void 0,
       vipWelcomeMessage: typeof patch.vipWelcomeMessage === "string" ? sanitizePlainText(patch.vipWelcomeMessage, 180) : void 0,
       accessDeniedMessage: typeof patch.accessDeniedMessage === "string" ? sanitizePlainText(patch.accessDeniedMessage, 180) : void 0,
+      welcomeEmailEnabled: typeof patch.welcomeEmailEnabled === "boolean" ? patch.welcomeEmailEnabled : void 0,
+      welcomeEmailSubject: typeof patch.welcomeEmailSubject === "string" ? sanitizePlainText(patch.welcomeEmailSubject, 120) : void 0,
+      welcomeEmailBody: typeof patch.welcomeEmailBody === "string" ? String(patch.welcomeEmailBody).slice(0, 500) : void 0,
       socials: patch.socials && typeof patch.socials === "object" ? patch.socials : void 0
     });
     broadcastLaunchUpdate();
@@ -5482,6 +5654,7 @@ async function startServer() {
       config,
       waitlist: listLaunchWaitlist(),
       codes: listLaunchAccessCodes(),
+      knownUsers: listKnownFriendCodeUsers(),
       emailStatus: getEmailStatus()
     });
   });
@@ -5495,13 +5668,20 @@ async function startServer() {
       enabled: typeof b.enabled === "boolean" ? b.enabled : true,
       maxUses: typeof b.maxUses === "number" ? b.maxUses : 1,
       expiresAt: typeof b.expiresAt === "number" && b.expiresAt > 0 ? b.expiresAt : null,
-      waitlistId: typeof b.waitlistId === "string" ? b.waitlistId.slice(0, 100) : void 0
+      waitlistId: typeof b.waitlistId === "string" ? b.waitlistId.slice(0, 100) : void 0,
+      friendCode: typeof b.friendCode === "string" ? b.friendCode : void 0
     });
     if (!result.ok) {
       res.status(400).json(result);
       return;
     }
-    res.json({ ok: true, item: result.item, codes: listLaunchAccessCodes(), waitlist: listLaunchWaitlist() });
+    res.json({
+      ok: true,
+      item: result.item,
+      codes: listLaunchAccessCodes(),
+      waitlist: listLaunchWaitlist(),
+      knownUsers: listKnownFriendCodeUsers()
+    });
   });
   app.patch("/api/admin/launch/codes/:code", requirePerm("launch"), (req, res) => {
     const code = String(req.params.code || "").slice(0, 32);
@@ -5513,6 +5693,7 @@ async function startServer() {
       enabled: typeof b.enabled === "boolean" ? b.enabled : void 0,
       maxUses: typeof b.maxUses === "number" ? b.maxUses : void 0,
       expiresAt: b.expiresAt === null || typeof b.expiresAt === "number" ? b.expiresAt : void 0,
+      friendCode: typeof b.friendCode === "string" ? b.friendCode : void 0,
       resetUses: Boolean(b.resetUses),
       bumpTokenVersion: Boolean(b.bumpTokenVersion)
     });
@@ -5520,12 +5701,23 @@ async function startServer() {
       res.status(404).json(result);
       return;
     }
-    res.json({ ok: true, item: result.item, codes: listLaunchAccessCodes(), waitlist: listLaunchWaitlist() });
+    res.json({
+      ok: true,
+      item: result.item,
+      codes: listLaunchAccessCodes(),
+      waitlist: listLaunchWaitlist(),
+      knownUsers: listKnownFriendCodeUsers()
+    });
   });
   app.delete("/api/admin/launch/codes/:code", requirePerm("launch"), (req, res) => {
     const code = String(req.params.code || "").slice(0, 32);
     const removed = deleteLaunchAccessCode(code);
-    res.json({ ok: removed, codes: listLaunchAccessCodes(), waitlist: listLaunchWaitlist() });
+    res.json({
+      ok: removed,
+      codes: listLaunchAccessCodes(),
+      waitlist: listLaunchWaitlist(),
+      knownUsers: listKnownFriendCodeUsers()
+    });
   });
   app.post("/api/admin/launch/codes/sync", requirePerm("launch"), (req, res) => {
     const b = req.body && typeof req.body === "object" ? req.body : {};
@@ -5539,8 +5731,59 @@ async function startServer() {
       ...result,
       config: getLaunchConfig(),
       codes: listLaunchAccessCodes(),
-      waitlist: listLaunchWaitlist()
+      waitlist: listLaunchWaitlist(),
+      knownUsers: listKnownFriendCodeUsers()
     });
+  });
+  app.post("/api/admin/launch/resend-welcome", requirePerm("launch"), async (req, res) => {
+    const emailStatus = getEmailStatus();
+    if (!emailStatus.configured) {
+      res.status(503).json({
+        ok: false,
+        message: "\u062E\u062F\u0645\u0629 \u0627\u0644\u0628\u0631\u064A\u062F \u063A\u064A\u0631 \u0645\u0641\u0639\u0651\u0644\u0629 \u0628\u0639\u062F. \u0623\u0636\u0641 RESEND_API_KEY \u0648 EMAIL_FROM \u0641\u064A Hostless Secrets."
+      });
+      return;
+    }
+    const id = typeof req.body?.id === "string" ? req.body.id.slice(0, 100) : "";
+    const entry = listLaunchWaitlist().find((w) => id && w.id === id);
+    const to = sanitizePlainText(entry?.contact || req.body?.to, 160).toLowerCase();
+    if (!isValidEmail(to)) {
+      res.status(400).json({ ok: false, message: "\u0639\u0646\u0648\u0627\u0646 \u0627\u0644\u0628\u0631\u064A\u062F \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u063A\u064A\u0631 \u0635\u0627\u0644\u062D." });
+      return;
+    }
+    const cfg = getLaunchConfig();
+    const code = entry?.code || sanitizePlainText(req.body?.code, 32).toUpperCase();
+    const friendCode = entry?.friendCode || normalizeFriendCodeStr(req.body?.friendCode || "");
+    const position = entry?.position || 1;
+    const name = entry?.note || sanitizePlainText(req.body?.label, 80);
+    const rawOrigin = typeof req.body?.origin === "string" ? req.body.origin.trim() : "";
+    const baseUrl = rawOrigin && sanitizeAdUrl(rawOrigin) || (process.env.APP_URL || "").trim();
+    const refShare = friendCode || code;
+    const shareUrl = baseUrl && refShare ? `${baseUrl.replace(/\/+$/, "")}/?ref=${encodeURIComponent(refShare)}` : void 0;
+    const bodyTemplate = (cfg.welcomeEmailBody || "").trim() || "\u062A\u0645 \u062A\u0633\u062C\u064A\u0644\u0643 \u0628\u0646\u062C\u0627\u062D \u0641\u064A \u0642\u0627\u0626\u0645\u0629 \u0627\u0646\u062A\u0638\u0627\u0631 \u0641\u0636\u0641\u0636. \u0639\u0646\u062F \u0627\u0641\u062A\u062A\u0627\u062D \u0641\u0636\u0641\u0636 \u0633\u064A\u062A\u0645 \u0625\u0631\u0633\u0627\u0644 \u0631\u0633\u0627\u0644\u0629 \u0644\u0643 \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0628\u0631\u064A\u062F \u0641\u0648\u0631\u0627\u064B.";
+    const sent = await sendEmail({
+      to,
+      subject: (cfg.welcomeEmailSubject || "").trim() || `\u062A\u0645 \u062A\u0633\u062C\u064A\u0644\u0643 \u0641\u064A \u0641\u0636\u0641\u0636!${code ? ` \u2014 \u0643\u0648\u062F\u0643: ${code}` : ""}`,
+      title: name ? `\u0623\u0647\u0644\u0627\u064B ${name}\u060C \u062A\u0645 \u062A\u0633\u062C\u064A\u0644\u0643 \u0641\u064A \u0641\u0636\u0641\u0636!` : "\u062A\u0645 \u062A\u0633\u062C\u064A\u0644\u0643 \u0628\u0646\u062C\u0627\u062D \u0641\u064A \u0641\u0636\u0641\u0636!",
+      bodyLines: [
+        ...bodyTemplate.split("\n").map((l) => l.trim()).filter(Boolean),
+        `\u0631\u0642\u0645\u0643 \u0641\u064A \u0627\u0644\u062F\u0648\u0631: #${position}`,
+        code ? `\u0643\u0648\u062F \u0627\u0644\u062A\u0630\u0643\u0631\u0629 \u0627\u0644\u062E\u0627\u0635 \u0628\u0643: ${code}` : "",
+        friendCode ? `\u0643\u0648\u062F\u0643 \u0627\u0644\u0634\u062E\u0635\u064A \u0644\u0644\u0635\u062F\u0627\u0642\u0629 \u0641\u064A \u0641\u0636\u0641\u0636: #${friendCode}` : ""
+      ].filter(Boolean),
+      ctaText: shareUrl ? "\u0634\u0627\u0631\u0643 \u0631\u0627\u0628\u0637\u0643 \u0645\u0639 \u0623\u0635\u062F\u0642\u0627\u0626\u0643" : void 0,
+      ctaUrl: shareUrl
+    });
+    if (entry) updateWaitlistWelcomeEmailStatus(entry.id, sent.ok, sent.ok ? void 0 : sent.error);
+    if (!sent.ok) {
+      res.status(502).json({
+        ok: false,
+        message: sent.error || "\u0641\u0634\u0644 \u0625\u0631\u0633\u0627\u0644 \u0631\u0633\u0627\u0644\u0629 \u0627\u0644\u062A\u0623\u0643\u064A\u062F.",
+        waitlist: listLaunchWaitlist()
+      });
+      return;
+    }
+    res.json({ ok: true, id: sent.id, to, waitlist: listLaunchWaitlist() });
   });
   app.post("/api/admin/launch/invite-email", requirePerm("launch"), async (req, res) => {
     const emailStatus = getEmailStatus();

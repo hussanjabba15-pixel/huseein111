@@ -545,6 +545,9 @@ export interface StoredLaunchTicket {
   contact: string;
   position: number;
   note?: string;
+  friendCode?: string;
+  referredByCode?: string;
+  referralsCount?: number;
 }
 
 export function getStoredLaunchTicket(): StoredLaunchTicket | null {
@@ -559,6 +562,15 @@ export function getStoredLaunchTicket(): StoredLaunchTicket | null {
       contact: typeof p.contact === 'string' ? p.contact : '',
       position: typeof p.position === 'number' && p.position > 0 ? p.position : 1,
       note: typeof p.note === 'string' ? p.note : '',
+      ...(typeof p.friendCode === 'string' && p.friendCode.trim()
+        ? { friendCode: p.friendCode.replace(/^#/, '').trim().toUpperCase() }
+        : {}),
+      ...(typeof p.referredByCode === 'string' && p.referredByCode.trim()
+        ? { referredByCode: p.referredByCode.replace(/^#/, '').trim().toUpperCase() }
+        : {}),
+      ...(typeof p.referralsCount === 'number' && p.referralsCount >= 0
+        ? { referralsCount: p.referralsCount }
+        : {}),
     };
   } catch {
     return null;

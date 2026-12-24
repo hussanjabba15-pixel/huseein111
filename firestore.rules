@@ -56,9 +56,10 @@ service cloud.firestore {
           'autoOpenOnZero', 'waitlistEnabled', 'highlights', 'ctaText', 'ctaUrl',
           'readinessMode', 'readinessPercent', 'readinessLabel', 'showReadinessBar',
           'showMilestones', 'readinessItems', 'accentTheme', 'tickerText',
-          'showWaitlistCount', 'earlyAccessEnabled', 'earlyAccessTitle',
-          'earlyAccessHint', 'vipWelcomeMessage', 'accessDeniedMessage',
-          'socials', 'updatedAt'
+          'showWaitlistCount', 'codesSystemEnabled', 'earlyAccessEnabled',
+          'allowPersonalCodeUnlock', 'earlyAccessTitle', 'earlyAccessHint',
+          'vipWelcomeMessage', 'accessDeniedMessage', 'welcomeEmailEnabled',
+          'welcomeEmailSubject', 'welcomeEmailBody', 'socials', 'updatedAt'
         ])
         && data.enabled is bool
         && data.badgeText is string && data.badgeText.size() <= 50
@@ -81,11 +82,16 @@ service cloud.firestore {
         && (!('accentTheme' in data) || data.accentTheme in ['indigo', 'emerald', 'amber', 'sky', 'rose'])
         && (!('tickerText' in data) || (data.tickerText is string && data.tickerText.size() <= 140))
         && (!('showWaitlistCount' in data) || data.showWaitlistCount is bool)
+        && (!('codesSystemEnabled' in data) || data.codesSystemEnabled is bool)
         && (!('earlyAccessEnabled' in data) || data.earlyAccessEnabled is bool)
+        && (!('allowPersonalCodeUnlock' in data) || data.allowPersonalCodeUnlock is bool)
         && (!('earlyAccessTitle' in data) || (data.earlyAccessTitle is string && data.earlyAccessTitle.size() <= 80))
         && (!('earlyAccessHint' in data) || (data.earlyAccessHint is string && data.earlyAccessHint.size() <= 140))
         && (!('vipWelcomeMessage' in data) || (data.vipWelcomeMessage is string && data.vipWelcomeMessage.size() <= 180))
         && (!('accessDeniedMessage' in data) || (data.accessDeniedMessage is string && data.accessDeniedMessage.size() <= 180))
+        && (!('welcomeEmailEnabled' in data) || data.welcomeEmailEnabled is bool)
+        && (!('welcomeEmailSubject' in data) || (data.welcomeEmailSubject is string && data.welcomeEmailSubject.size() <= 120))
+        && (!('welcomeEmailBody' in data) || (data.welcomeEmailBody is string && data.welcomeEmailBody.size() <= 500))
         && (!('socials' in data) || (data.socials is map && data.socials.keys().hasOnly(['telegram', 'instagram', 'x', 'tiktok', 'whatsapp'])))
         && data.updatedAt is timestamp;
     }
@@ -172,11 +178,15 @@ service cloud.firestore {
 
     function isValidWaitlistEntry(data) {
       return data.keys().hasAll(['contact', 'note', 'createdAt'])
-        && data.keys().hasOnly(['contact', 'note', 'code', 'position', 'createdAt'])
+        && data.keys().hasOnly(['contact', 'note', 'code', 'friendCode', 'referredByCode', 'position', 'welcomeEmailSent', 'welcomeEmailError', 'createdAt'])
         && data.contact is string && data.contact.size() >= 3 && data.contact.size() <= 120
         && data.note is string && data.note.size() <= 160
         && (!('code' in data) || (data.code is string && data.code.size() <= 24))
+        && (!('friendCode' in data) || (data.friendCode is string && data.friendCode.size() <= 24))
+        && (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 24))
         && (!('position' in data) || (data.position is number && data.position >= 0))
+        && (!('welcomeEmailSent' in data) || data.welcomeEmailSent is bool)
+        && (!('welcomeEmailError' in data) || (data.welcomeEmailError is string && data.welcomeEmailError.size() <= 220))
         && data.createdAt is timestamp;
     }
 
@@ -187,7 +197,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'label', 'email', 'note', 'enabled', 'maxUses',
-          'usesCount', 'expiresAt', 'lastUsedAt', 'waitlistId', 'tokenVersion', 'createdAt'
+          'usesCount', 'expiresAt', 'lastUsedAt', 'waitlistId', 'friendCode', 'userId', 'tokenVersion', 'createdAt'
         ])
         && data.label is string && data.label.size() <= 80
         && data.email is string && data.email.size() <= 120
@@ -198,6 +208,8 @@ service cloud.firestore {
         && data.expiresAt is number && data.expiresAt >= 0
         && data.lastUsedAt is number && data.lastUsedAt >= 0
         && (!('waitlistId' in data) || (data.waitlistId is string && data.waitlistId.size() <= 100))
+        && (!('friendCode' in data) || (data.friendCode is string && data.friendCode.size() <= 24))
+        && (!('userId' in data) || (data.userId is string && data.userId.size() <= 80))
         && data.tokenVersion is number && data.tokenVersion >= 1
         && data.createdAt is timestamp;
     }
@@ -311,9 +323,10 @@ service cloud.firestore {
           'autoOpenOnZero', 'waitlistEnabled', 'highlights', 'ctaText', 'ctaUrl',
           'readinessMode', 'readinessPercent', 'readinessLabel', 'showReadinessBar',
           'showMilestones', 'readinessItems', 'accentTheme', 'tickerText',
-          'showWaitlistCount', 'earlyAccessEnabled', 'earlyAccessTitle',
-          'earlyAccessHint', 'vipWelcomeMessage', 'accessDeniedMessage',
-          'socials', 'updatedAt'
+          'showWaitlistCount', 'codesSystemEnabled', 'earlyAccessEnabled',
+          'allowPersonalCodeUnlock', 'earlyAccessTitle', 'earlyAccessHint',
+          'vipWelcomeMessage', 'accessDeniedMessage', 'welcomeEmailEnabled',
+          'welcomeEmailSubject', 'welcomeEmailBody', 'socials', 'updatedAt'
         ]);
       allow delete: if false;
     }
@@ -380,7 +393,7 @@ service cloud.firestore {
       allow create: if isValidId(entryId) && isValidWaitlistEntry(incoming()) && incoming().createdAt == request.time;
       allow update: if isAdmin() && isValidId(entryId) && isValidWaitlistEntry(incoming())
         && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['note', 'code', 'position']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['note', 'code', 'friendCode', 'referredByCode', 'position', 'welcomeEmailSent', 'welcomeEmailError']);
       allow delete: if isAdmin() && isValidId(entryId);
     }
 
@@ -394,7 +407,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'label', 'email', 'note', 'enabled', 'maxUses',
-          'usesCount', 'expiresAt', 'lastUsedAt', 'waitlistId', 'tokenVersion'
+          'usesCount', 'expiresAt', 'lastUsedAt', 'waitlistId', 'friendCode', 'userId', 'tokenVersion'
         ]);
       allow delete: if isAdmin() && isValidId(code);
     }
