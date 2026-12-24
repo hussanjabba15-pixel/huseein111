@@ -47,6 +47,7 @@ import type {
   Gender,
   GeoAccess,
   HarmonyResult,
+  LaunchPublicConfig,
   LiveHarmonyMetrics,
   PendingFriendRequest,
   PendingGameInvite,
@@ -247,6 +248,8 @@ interface ChatRoomProps {
   onAnnouncement?: (announcement: SiteAnnouncement | null) => void;
   adsData?: PublicAdsPayload | null;
   onAdsUpdated?: (ads: PublicAdsPayload) => void;
+  onLaunchUpdated?: (launch: LaunchPublicConfig) => void;
+  onUpdatesCount?: (count: number) => void;
   onMaintenance?: (payload: {
     maintenanceMode: boolean;
     maintenanceMessage?: string;
@@ -288,6 +291,8 @@ export default function ChatRoom({
   onAnnouncement,
   adsData = null,
   onAdsUpdated,
+  onLaunchUpdated,
+  onUpdatesCount,
   onMaintenance,
   onSelfProfileUpdated,
 }: ChatRoomProps) {
@@ -436,6 +441,16 @@ export default function ChatRoom({
     onAdsUpdatedRef.current = onAdsUpdated;
   }, [onAdsUpdated]);
 
+  const onLaunchUpdatedRef = useRef(onLaunchUpdated);
+  useEffect(() => {
+    onLaunchUpdatedRef.current = onLaunchUpdated;
+  }, [onLaunchUpdated]);
+
+  const onUpdatesCountRef = useRef(onUpdatesCount);
+  useEffect(() => {
+    onUpdatesCountRef.current = onUpdatesCount;
+  }, [onUpdatesCount]);
+
   const onMaintenanceRef = useRef(onMaintenance);
   useEffect(() => {
     onMaintenanceRef.current = onMaintenance;
@@ -573,6 +588,9 @@ export default function ChatRoom({
             if (data.ads) {
               onAdsUpdatedRef.current?.(data.ads as PublicAdsPayload);
             }
+            if (data.launch) {
+              onLaunchUpdatedRef.current?.(data.launch as LaunchPublicConfig);
+            }
             const readyStaff = (data.selfStaffRole as StaffRole) || null;
             setSelfStaffRole(readyStaff);
             onSelfProfileRef.current?.({
@@ -607,6 +625,9 @@ export default function ChatRoom({
             }
             if (data.ads) {
               onAdsUpdatedRef.current?.(data.ads as PublicAdsPayload);
+            }
+            if (data.launch) {
+              onLaunchUpdatedRef.current?.(data.launch as LaunchPublicConfig);
             }
             const resumedStaff = (data.selfStaffRole as StaffRole) || null;
             setSelfStaffRole(resumedStaff);
@@ -654,6 +675,18 @@ export default function ChatRoom({
           case 'site:ads':
             if (data.ads) {
               onAdsUpdatedRef.current?.(data.ads as PublicAdsPayload);
+            }
+            break;
+
+          case 'site:launch':
+            if (data.launch) {
+              onLaunchUpdatedRef.current?.(data.launch as LaunchPublicConfig);
+            }
+            break;
+
+          case 'site:updates':
+            if (typeof data.count === 'number') {
+              onUpdatesCountRef.current?.(data.count);
             }
             break;
 

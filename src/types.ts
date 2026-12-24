@@ -81,6 +81,8 @@ export interface AdminPermissions {
   vents: boolean;
   ipBlocks: boolean;
   ads: boolean;
+  launch: boolean;
+  updates: boolean;
 }
 
 export interface DelegatedAdminItem {
@@ -119,6 +121,8 @@ export interface GeoAccess {
   announcement?: SiteAnnouncement | null;
   dailyQuestion?: string;
   ads?: PublicAdsPayload;
+  launch?: LaunchPublicConfig;
+  updatesCount?: number;
 }
 
 export interface FriendItem {
@@ -356,5 +360,65 @@ export interface PublicAdsPayload {
   masterEnabled: boolean;
   rotateSeconds: number;
   ads: Omit<AdItem, 'clicks' | 'impressions'>[];
+}
+
+export interface LaunchWaitlistEntry {
+  id: string;
+  contact: string;
+  note: string;
+  createdAt: number;
+}
+
+export interface LaunchConfig {
+  enabled: boolean;
+  badgeText: string;
+  title: string;
+  subtitle: string;
+  targetAt: number;
+  startedAt: number;
+  autoOpenOnZero: boolean;
+  waitlistEnabled: boolean;
+  highlights: string[];
+  ctaText: string;
+  ctaUrl: string;
+}
+
+export interface LaunchPublicConfig {
+  enabled: boolean;
+  badgeText: string;
+  title: string;
+  subtitle: string;
+  targetAt: number;
+  startedAt: number;
+  autoOpenOnZero: boolean;
+  waitlistEnabled: boolean;
+  highlights: string[];
+  ctaText: string;
+  ctaUrl: string;
+  waitlistCount: number;
+}
+
+export type UpdateCategory = 'feature' | 'improvement' | 'security' | 'fix';
+
+export interface UpdateItem {
+  id: string;
+  version: string;
+  title: string;
+  summary: string;
+  details: string[];
+  category: UpdateCategory;
+  pinned: boolean;
+  published: boolean;
+  dateLabel: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AiProviderStatus {
+  configured: boolean;
+  activeProvider: 'gemini' | 'openai_compat' | 'none';
+  geminiConfigured: boolean;
+  openaiCompatConfigured: boolean;
+  activeModel: string;
 }
 

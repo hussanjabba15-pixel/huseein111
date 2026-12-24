@@ -16,6 +16,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Rocket,
   RotateCcw,
   Search,
   Shield,
@@ -46,6 +47,11 @@ import type {
   UserBadge,
 } from '../types';
 import AdminAdsTab from './AdminAdsTab';
+import {
+  AdminLaunchTab,
+  AdminUpdatesTab,
+  AiProviderStatusCard,
+} from './AdminLaunchUpdatesTab';
 import UserBadgeWidget, { BADGE_COLOR_OPTIONS, BADGE_PRESETS } from './UserBadgeWidget';
 
 const PERM_OPTIONS: Array<{ key: keyof AdminPermissions; label: string }> = [
@@ -59,6 +65,8 @@ const PERM_OPTIONS: Array<{ key: keyof AdminPermissions; label: string }> = [
   { key: 'maintenance', label: 'الصيانة وإغلاق الموقع' },
   { key: 'announcements', label: 'الشريط والبث الفوري' },
   { key: 'ads', label: 'المساحات الإعلانية' },
+  { key: 'launch', label: 'صفحة الافتتاح' },
+  { key: 'updates', label: 'إدارة التحديثات' },
   { key: 'vents', label: 'إدارة حائط الفضفضة' },
   { key: 'ipBlocks', label: 'حظر الشبكات (IP)' },
 ];
@@ -76,6 +84,8 @@ const DEFAULT_DELEGATED_PERMS: AdminPermissions = {
   vents: false,
   ipBlocks: false,
   ads: false,
+  launch: false,
+  updates: false,
 };
 
 const BAN_REASON_PRESETS = [
@@ -219,10 +229,12 @@ export default function AdminModal({
   onClose,
   currentUserId,
   onSelfBadgeUpdated,
+  onPreviewLaunch,
 }: {
   onClose: () => void;
   currentUserId?: string;
   onSelfBadgeUpdated?: (badge: UserBadge | null, staffRole: StaffRole | null) => void;
+  onPreviewLaunch?: () => void;
 }) {
   const [checkingStatus, setCheckingStatus] = useState(true);
   const [configured, setConfigured] = useState(true);
@@ -286,7 +298,17 @@ export default function AdminModal({
   const [newPassInput, setNewPassInput] = useState('');
   const [passChanging, setPassChanging] = useState(false);
   const [activeTab, setActiveTab] = useState<
-    'security' | 'maintenance' | 'ads' | 'broadcast' | 'reports' | 'users' | 'staff' | 'bans' | 'invites'
+    | 'security'
+    | 'maintenance'
+    | 'launch'
+    | 'updates'
+    | 'ads'
+    | 'broadcast'
+    | 'reports'
+    | 'users'
+    | 'staff'
+    | 'bans'
+    | 'invites'
   >('security');
 
   const [password, setPassword] = useState('');
@@ -570,6 +592,8 @@ export default function AdminModal({
       const order: Array<{ id: typeof activeTab; ok: boolean }> = [
         { id: 'security', ok: Boolean(perms.security || perms.ipBlocks) },
         { id: 'maintenance', ok: Boolean(perms.maintenance) },
+        { id: 'launch', ok: Boolean(perms.launch) },
+        { id: 'updates', ok: Boolean(perms.updates) },
         { id: 'ads', ok: Boolean(perms.ads) },
         { id: 'broadcast', ok: Boolean(perms.announcements) },
         { id: 'reports', ok: Boolean(perms.reports) },
@@ -1620,6 +1644,8 @@ export default function AdminModal({
               {[
                 { id: 'security' as const, label: 'درع الحماية', icon: ShieldCheck, show: canPerm('security') || canPerm('ipBlocks') },
                 { id: 'maintenance' as const, label: 'الصيانة', icon: Wrench, show: canPerm('maintenance') },
+                { id: 'launch' as const, label: 'صفحة الافتتاح', icon: Rocket, show: canPerm('launch') },
+                { id: 'updates' as const, label: 'التحديثات', icon: Sparkles, show: canPerm('updates') },
                 { id: 'ads' as const, label: 'المساحات الإعلانية', icon: Sparkles, show: canPerm('ads') },
                 { id: 'broadcast' as const, label: 'الشريط والبث', icon: Megaphone, show: canPerm('announcements') },
                 {
@@ -1955,6 +1981,7 @@ export default function AdminModal({
                       )}
                     </>
                   )}
+                  <AiProviderStatusCard adminToken={adminToken} />
                 </div>
               )}
 
@@ -2027,6 +2054,20 @@ export default function AdminModal({
                     </button>
                   </div>
                 </div>
+              )}
+
+              {/* DEDICATED TAB: LAUNCH COUNTDOWN */}
+              {activeTab === 'launch' && adminToken && (
+                <AdminLaunchTab
+                  adminToken={adminToken}
+                  showToast={showToast}
+                  onPreviewLaunch={onPreviewLaunch}
+                />
+              )}
+
+              {/* DEDICATED TAB: UPDATES CHANGELOG */}
+              {activeTab === 'updates' && adminToken && (
+                <AdminUpdatesTab adminToken={adminToken} showToast={showToast} />
               )}
 
               {/* DEDICATED TAB: SPONSORED ADS MANAGER */}

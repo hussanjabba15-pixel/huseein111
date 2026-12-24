@@ -96,6 +96,8 @@ interface LandingPageProps {
   onSecretAdminTrigger: () => void;
   onBioUpdated?: (bio: string) => void;
   onProfileSettingsUpdated?: (settings: { displayName?: string; secretMode?: boolean }) => void;
+  updatesCount?: number;
+  onOpenUpdates?: () => void;
 }
 
 export default function LandingPage({
@@ -128,6 +130,8 @@ export default function LandingPage({
   onSecretAdminTrigger,
   onBioUpdated,
   onProfileSettingsUpdated,
+  updatesCount = 0,
+  onOpenUpdates,
 }: LandingPageProps) {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [heroImgError, setHeroImgError] = useState(false);
@@ -455,15 +459,40 @@ export default function LandingPage({
             >
               الأسئلة
             </a>
+            {onOpenUpdates && (
+              <button
+                type="button"
+                onClick={onOpenUpdates}
+                className="inline-flex items-center gap-1.5 hover:text-[#3b4cca] dark:hover:text-[#818cf8] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>التحديثات</span>
+                {updatesCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-[#3b4cca]/12 dark:bg-[#818cf8]/20 text-[#3b4cca] dark:text-[#c7d2fe] font-mono text-[10px] font-bold leading-none">
+                    {updatesCount}
+                  </span>
+                )}
+              </button>
+            )}
           </nav>
 
-          <button
-            type="button"
-            onClick={onStartChat}
-            className="px-4 py-2 rounded-xl bg-[#3b4cca] hover:bg-[#303fa8] dark:bg-[#6366f1] dark:hover:bg-[#818cf8] text-white dark:text-[#0b0f19] text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            ابدأ الجلسة
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenUpdates && (
+              <button
+                type="button"
+                onClick={onOpenUpdates}
+                className="md:hidden inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-[#dde3ee] dark:border-[#1f293d] bg-white dark:bg-[#131926] text-xs font-bold text-[#3b4cca] dark:text-[#a5b4fc] whitespace-nowrap cursor-pointer"
+              >
+                <span>التحديثات</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onStartChat}
+              className="px-4 py-2 rounded-xl bg-[#3b4cca] hover:bg-[#303fa8] dark:bg-[#6366f1] dark:hover:bg-[#818cf8] text-white dark:text-[#0b0f19] text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              ابدأ الجلسة
+            </button>
+          </div>
         </div>
       </header>
 
@@ -1273,6 +1302,15 @@ export default function LandingPage({
             <a href="#rules" className="hover:text-[#111827] dark:hover:text-[#eef2ff] transition-colors">
               القوانين
             </a>
+            {onOpenUpdates && (
+              <button
+                type="button"
+                onClick={onOpenUpdates}
+                className="hover:text-[#3b4cca] dark:hover:text-[#818cf8] transition-colors cursor-pointer"
+              >
+                سجل التحديثات
+              </button>
+            )}
           </nav>
         </div>
       </footer>

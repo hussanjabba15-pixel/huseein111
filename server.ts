@@ -26,10 +26,12 @@ import {
   analyzeHarmony,
   generateSmartSpark,
   generateVentReflection,
+  getAiProviderStatus,
 } from './server/ai.js';
 import {
   addBlockedIpHash,
   addCustomBannedWord,
+  addLaunchWaitlistEntry,
   addPendingFriendRequest,
   appendDmMessage,
   areFriends,
@@ -37,14 +39,19 @@ import {
   blockUserForUser,
   changeAdminPassword,
   claimOwnerAccount,
+  clearLaunchWaitlist,
   createAd,
   createCustomInvite,
   createReportRecord,
+  createUpdateItem,
   createVentPost,
   deleteAd,
   deleteInvite,
+  deleteLaunchWaitlistEntry,
+  deleteUpdateItem,
   deleteVentPost,
   duplicateAd,
+  editUpdateItem,
   findUserByShortCode,
   generateBatchInvites,
   generateInvite,
@@ -54,11 +61,13 @@ import {
   getAnnouncement,
   getDmHistory,
   getFriendsSnapshot,
+  getLaunchConfig,
   getModerationPolicy,
   getOrCreateUser,
   getOwnerTagline,
   getOwnerUserId,
   getPublicAds,
+  getPublicLaunchConfig,
   getSecurityConfig,
   getSecurityOverview,
   getStoreSecret,
@@ -71,9 +80,11 @@ import {
   listBannedUsers,
   listDelegatedAdmins,
   listInvites,
+  listLaunchWaitlist,
   listPublicVents,
   listReports,
   listTempBannedUsers,
+  listUpdates,
   logSecurityEvent,
   normalizeUserBadge,
   parseAdminToken,
@@ -117,6 +128,7 @@ import {
   updateAdsSettings,
   updateDelegatedAdmin,
   updateInviteCode,
+  updateLaunchConfig,
   updateSecurityConfig,
   updateUserByAdmin,
   verifyExpatToken,
@@ -319,6 +331,7 @@ const reportLimiter = new SlidingWindowLimiter(5, 10 * 60_000, 120_000);
 const dmSendLimiter = new SlidingWindowLimiter(25, 60_000, 30_000);
 const reactionLimiter = new SlidingWindowLimiter(30, 60_000, 30_000);
 const adTrackLimiter = new SlidingWindowLimiter(45, 60_000, 30_000);
+const waitlistLimiter = new SlidingWindowLimiter(5, 10 * 60_000, 60_000);
 const floodGuard = new MessageFloodGuard(6, 4000);
 
 // Periodic limiter garbage collection
@@ -334,6 +347,7 @@ setInterval(() => {
   dmSendLimiter.cleanup();
   reactionLimiter.cleanup();
   adTrackLimiter.cleanup();
+  waitlistLimiter.cleanup();
 }, 60_000);
 
 function getIpIdentity(req: http.IncomingMessage): { ip: string; ipHash: string; ipMasked: string } {
@@ -905,7 +919,38 @@ async function startServer(): Promise<void> {
       announcement: getAnnouncement(),
       dailyQuestion: getDailyQuestion(),
       ads: getPublicAds(),
+      launch: getPublicLaunchConfig(),
+      updatesCount: listUpdates(false).length,
     });
+  });
+
+  app.get('/api/launch', (_req, res) => {
+    res.json({ ok: true, launch: getPublicLaunchConfig() });
+  });
+
+  app.post('/api/launch/waitlist', (req, res) => {
+    const ipKey = hashIpAddress(extractClientIp(req), getStoreSecret());
+    if (!waitlistLimiter.check(`wl:${ipKey}`).allowed) {
+      res.status(429).json({ ok: false, message: 'محاولات كثيرة مؤقتاً. جرّب بعد قليل.' });
+      return;
+    }
+    const cfg = getLaunchConfig();
+    if (!cfg.waitlistEnabled) {
+      res.status(403).json({ ok: false, message: 'قائمة الانتظار مغلقة حالياً.' });
+      return;
+    }
+    const contact = sanitizePlainText(req.body?.contact, 120);
+    const note = sanitizePlainText(req.body?.note, 160);
+    const result = addLaunchWaitlistEntry(contact, note);
+    if (!result.ok) {
+      res.status(400).json(result);
+      return;
+    }
+    res.json({ ok: true, waitlistCount: listLaunchWaitlist().length });
+  });
+
+  app.get('/api/updates', (_req, res) => {
+    res.json({ ok: true, updates: listUpdates(false) });
   });
 
   app.get('/api/ads', (_req, res) => {
@@ -1845,6 +1890,133 @@ async function startServer(): Promise<void> {
     }
     broadcastAdsUpdate();
     res.json({ ok: true, ...getAdsConfig() });
+  });
+
+  const broadcastLaunchUpdate = () => {
+    const payload = JSON.stringify({ type: 'site:launch', launch: getPublicLaunchConfig() });
+    for (const sess of sessions.values()) {
+      if (sess.ws && sess.ws.readyState === WebSocket.OPEN) {
+        try {
+          sess.ws.send(payload);
+        } catch {}
+      }
+    }
+  };
+
+  const broadcastUpdatesCount = () => {
+    const payload = JSON.stringify({ type: 'site:updates', count: listUpdates(false).length });
+    for (const sess of sessions.values()) {
+      if (sess.ws && sess.ws.readyState === WebSocket.OPEN) {
+        try {
+          sess.ws.send(payload);
+        } catch {}
+      }
+    }
+  };
+
+  app.get('/api/admin/ai-status', requireAdmin, (_req, res) => {
+    res.json({ ok: true, status: getAiProviderStatus() });
+  });
+
+  app.get('/api/admin/launch', requirePerm('launch'), (_req, res) => {
+    res.json({
+      ok: true,
+      config: getLaunchConfig(),
+      waitlist: listLaunchWaitlist(),
+    });
+  });
+
+  app.patch('/api/admin/launch', requirePerm('launch'), (req, res) => {
+    const rawCtaUrl = typeof req.body?.ctaUrl === 'string' ? req.body.ctaUrl.trim() : '';
+    if (rawCtaUrl && !sanitizeAdUrl(rawCtaUrl)) {
+      res.status(400).json({ ok: false, message: 'رابط الزر يجب أن يبدأ بـ https:// أو http://' });
+      return;
+    }
+    const patch = req.body && typeof req.body === 'object' ? req.body : {};
+    const config = updateLaunchConfig({
+      enabled: typeof patch.enabled === 'boolean' ? patch.enabled : undefined,
+      badgeText: typeof patch.badgeText === 'string' ? sanitizePlainText(patch.badgeText, 50) : undefined,
+      title: typeof patch.title === 'string' ? sanitizePlainText(patch.title, 120) : undefined,
+      subtitle: typeof patch.subtitle === 'string' ? sanitizePlainText(patch.subtitle, 320) : undefined,
+      targetAt: typeof patch.targetAt === 'number' ? patch.targetAt : undefined,
+      autoOpenOnZero: typeof patch.autoOpenOnZero === 'boolean' ? patch.autoOpenOnZero : undefined,
+      waitlistEnabled: typeof patch.waitlistEnabled === 'boolean' ? patch.waitlistEnabled : undefined,
+      highlights: Array.isArray(patch.highlights)
+        ? patch.highlights.map((h: unknown) => sanitizePlainText(h, 120)).filter(Boolean)
+        : undefined,
+      ctaText: typeof patch.ctaText === 'string' ? sanitizePlainText(patch.ctaText, 50) : undefined,
+      ctaUrl: typeof patch.ctaUrl === 'string' ? rawCtaUrl : undefined,
+    });
+    broadcastLaunchUpdate();
+    res.json({ ok: true, config, waitlist: listLaunchWaitlist() });
+  });
+
+  app.delete('/api/admin/launch/waitlist/:id', requirePerm('launch'), (req, res) => {
+    deleteLaunchWaitlistEntry(String(req.params.id || '').slice(0, 64));
+    res.json({ ok: true, waitlist: listLaunchWaitlist() });
+  });
+
+  app.post('/api/admin/launch/waitlist/clear', requirePerm('launch'), (_req, res) => {
+    const removed = clearLaunchWaitlist();
+    res.json({ ok: true, removed, waitlist: [] });
+  });
+
+  app.get('/api/admin/updates', requirePerm('updates'), (_req, res) => {
+    res.json({ ok: true, updates: listUpdates(true) });
+  });
+
+  app.post('/api/admin/updates', requirePerm('updates'), (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const result = createUpdateItem({
+      version: sanitizePlainText(body.version, 24),
+      title: sanitizePlainText(body.title, 120),
+      summary: sanitizePlainText(body.summary, 320),
+      details: Array.isArray(body.details)
+        ? body.details.map((d: unknown) => sanitizePlainText(d, 220)).filter(Boolean)
+        : [],
+      category: body.category,
+      pinned: Boolean(body.pinned),
+      published: body.published !== false,
+      dateLabel: sanitizePlainText(body.dateLabel, 48),
+    });
+    if (!result.ok) {
+      res.status(400).json(result);
+      return;
+    }
+    broadcastUpdatesCount();
+    res.json({ ok: true, update: result.update, updates: listUpdates(true) });
+  });
+
+  app.put('/api/admin/updates/:id', requirePerm('updates'), (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const result = editUpdateItem(String(req.params.id || '').slice(0, 64), {
+      version: typeof body.version === 'string' ? sanitizePlainText(body.version, 24) : undefined,
+      title: typeof body.title === 'string' ? sanitizePlainText(body.title, 120) : undefined,
+      summary: typeof body.summary === 'string' ? sanitizePlainText(body.summary, 320) : undefined,
+      details: Array.isArray(body.details)
+        ? body.details.map((d: unknown) => sanitizePlainText(d, 220)).filter(Boolean)
+        : undefined,
+      category: body.category,
+      pinned: typeof body.pinned === 'boolean' ? body.pinned : undefined,
+      published: typeof body.published === 'boolean' ? body.published : undefined,
+      dateLabel: typeof body.dateLabel === 'string' ? sanitizePlainText(body.dateLabel, 48) : undefined,
+    });
+    if (!result.ok) {
+      res.status(404).json(result);
+      return;
+    }
+    broadcastUpdatesCount();
+    res.json({ ok: true, update: result.update, updates: listUpdates(true) });
+  });
+
+  app.delete('/api/admin/updates/:id', requirePerm('updates'), (req, res) => {
+    const ok = deleteUpdateItem(String(req.params.id || '').slice(0, 64));
+    if (!ok) {
+      res.status(404).json({ ok: false, message: 'التحديث غير موجود.' });
+      return;
+    }
+    broadcastUpdatesCount();
+    res.json({ ok: true, updates: listUpdates(true) });
   });
 
   app.post('/api/admin/broadcast', requirePerm('announcements'), (req, res) => {
@@ -2873,6 +3045,7 @@ async function startServer(): Promise<void> {
         selfSecretMode: Boolean(storedUser.secretMode),
         announcement: getAnnouncement(),
         ads: getPublicAds(),
+        launch: getPublicLaunchConfig(),
         onlineCount: getOnlineCount(),
         activeRooms: rooms.size,
         phase: activeSess.phase,
@@ -2919,6 +3092,7 @@ async function startServer(): Promise<void> {
         selfSecretMode: Boolean(storedUser.secretMode),
         announcement: getAnnouncement(),
         ads: getPublicAds(),
+        launch: getPublicLaunchConfig(),
         onlineCount: getOnlineCount(),
         activeRooms: rooms.size,
         minChatSecondsBeforeSkip: getSecurityConfig().minChatSecondsBeforeSkip,

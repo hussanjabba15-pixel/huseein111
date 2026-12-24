@@ -5,7 +5,9 @@ import FriendsModal from './components/FriendsModal';
 import GenderModal from './components/GenderModal';
 import GeoBlockedScreen from './components/GeoBlockedScreen';
 import LandingPage from './components/LandingPage';
+import LaunchScreen from './components/LaunchScreen';
 import MaintenanceScreen from './components/MaintenanceScreen';
+import UpdatesModal from './components/UpdatesModal';
 import {
   buildApiHeaders,
   clearExpatPass,
@@ -41,6 +43,7 @@ import type {
   FriendItem,
   Gender,
   GeoAccess,
+  LaunchPublicConfig,
   PendingFriendRequest,
   PublicAdsPayload,
   SiteAnnouncement,
@@ -75,6 +78,10 @@ export default function App() {
   const [announcement, setAnnouncement] = useState<SiteAnnouncement | null>(null);
   const [dismissedAnnouncementAt, setDismissedAnnouncementAt] = useState<number>(0);
   const [adsData, setAdsData] = useState<PublicAdsPayload | null>(null);
+  const [launchConfig, setLaunchConfig] = useState<LaunchPublicConfig | null>(null);
+  const [updatesCount, setUpdatesCount] = useState<number>(0);
+  const [updatesOpen, setUpdatesOpen] = useState(false);
+  const [previewingLaunch, setPreviewingLaunch] = useState(false);
   const [dailyQuestion, setDailyQuestion] = useState('');
   const [friends, setFriends] = useState<FriendItem[]>(() => getStoredFriends());
   const [pendingRequests, setPendingRequests] = useState<PendingFriendRequest[]>([]);
@@ -319,14 +326,35 @@ export default function App() {
     } catch {}
   }, []);
 
+  const refreshLaunchHttp = useCallback(async () => {
+    try {
+      const [lRes, uRes] = await Promise.all([
+        fetch('/api/launch', { cache: 'no-store' }),
+        fetch('/api/updates', { cache: 'no-store' }),
+      ]);
+      if (lRes.ok) {
+        const lData = await lRes.json();
+        if (lData && lData.ok && lData.launch) setLaunchConfig(lData.launch);
+      }
+      if (uRes.ok) {
+        const uData = await uRes.json();
+        if (uData && uData.ok && Array.isArray(uData.updates)) {
+          setUpdatesCount(uData.updates.length);
+        }
+      }
+    } catch {}
+  }, []);
+
   const handleCloseAdmin = useCallback(() => {
     setAdminOpen(false);
+    setPreviewingLaunch(false);
     syncProfileHttp();
     refreshAdsHttp();
+    refreshLaunchHttp();
     if (window.location.pathname === '/admin') {
       window.history.replaceState(null, '', '/');
     }
-  }, [refreshAdsHttp, syncProfileHttp]);
+  }, [refreshAdsHttp, refreshLaunchHttp, syncProfileHttp]);
 
   const checkAccess = useCallback(async (isRetry = false, overrideToken?: string) => {
     if (isRetry) setRetryingGeo(true);
@@ -352,6 +380,8 @@ export default function App() {
       setGeoAccess(data);
       setAnnouncement(data.announcement || null);
       if (data.ads) setAdsData(data.ads);
+      if (data.launch) setLaunchConfig(data.launch);
+      if (typeof data.updatesCount === 'number') setUpdatesCount(data.updatesCount);
       setDailyQuestion(typeof data.dailyQuestion === 'string' ? data.dailyQuestion : '');
     } catch {
       setGeoError('تعذر الاتصال بخادم التحقق الجغرافي. يرجى المحاولة مرة أخرى.');
@@ -653,6 +683,22 @@ export default function App() {
         onSecretAdminTrigger={handleOpenAdmin}
       />
     );
+  } else if (
+    launchConfig?.enabled &&
+    !adminOpen &&
+    selfStaffRole !== 'owner' &&
+    selfStaffRole !== 'admin'
+  ) {
+    mainContent = (
+      <LaunchScreen
+        config={launchConfig}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        onSecretAdminTrigger={handleOpenAdmin}
+        onOpenUpdates={() => setUpdatesOpen(true)}
+        onEnterPreviewDone={() => checkAccess(true)}
+      />
+    );
   } else if (view === 'chat') {
     mainContent = (
       <ChatRoom
@@ -678,6 +724,8 @@ export default function App() {
         onAnnouncement={(ann) => setAnnouncement(ann)}
         adsData={adsData}
         onAdsUpdated={(nextAds) => setAdsData(nextAds)}
+        onLaunchUpdated={(nextLaunch) => setLaunchConfig(nextLaunch)}
+        onUpdatesCount={(count) => setUpdatesCount(count)}
         onMaintenance={handleMaintenanceFromWs}
         onExitHome={handleExitHome}
         onGeoBlocked={handleGeoBlockedFromWs}
@@ -718,6 +766,8 @@ export default function App() {
         onStartChat={handleStartChat}
         onOpenFriends={handleOpenFriends}
         onSecretAdminTrigger={handleOpenAdmin}
+        updatesCount={updatesCount}
+        onOpenUpdates={() => setUpdatesOpen(true)}
       />
     );
   }
@@ -779,19 +829,37 @@ export default function App() {
       )}
       {!userGender &&
         geoAccess?.allowed &&
-        !(geoAccess.maintenanceMode && selfStaffRole !== 'owner' && selfStaffRole !== 'admin') && (
+        !(geoAccess.maintenanceMode && selfStaffRole !== 'owner' && selfStaffRole !== 'admin') &&
+        !(launchConfig?.enabled && selfStaffRole !== 'owner' && selfStaffRole !== 'admin') && (
           <GenderModal onSelectGender={handleSelectGender} />
         )}
       {adminOpen && (
         <AdminModal
           onClose={handleCloseAdmin}
           currentUserId={userUuid}
+          onPreviewLaunch={async () => {
+            await refreshLaunchHttp();
+            setPreviewingLaunch(true);
+          }}
           onSelfBadgeUpdated={(badge, staffRole) => {
             setSelfBadge(badge);
             setSelfStaffRole(staffRole);
           }}
         />
       )}
+      {previewingLaunch && launchConfig && (
+        <div className="fixed inset-0 z-[90] overflow-y-auto">
+          <LaunchScreen
+            config={launchConfig}
+            isPreview
+            theme={theme}
+            onToggleTheme={handleToggleTheme}
+            onOpenUpdates={() => setUpdatesOpen(true)}
+            onEnterPreviewDone={() => setPreviewingLaunch(false)}
+          />
+        </div>
+      )}
+      {updatesOpen && <UpdatesModal onClose={() => setUpdatesOpen(false)} />}
     </>
   );
 }

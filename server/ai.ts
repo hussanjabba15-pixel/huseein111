@@ -29,10 +29,67 @@ export interface ReflectionResult {
   gentleOpening: string;
 }
 
+export interface AiProviderStatus {
+  configured: boolean;
+  activeProvider: 'gemini' | 'openai_compat' | 'none';
+  geminiConfigured: boolean;
+  openaiCompatConfigured: boolean;
+  activeModel: string;
+}
+
+const HARMONY_MODEL = 'gemini-helium';
+const DEFAULT_OPENAI_COMPAT_BASE = 'https://api.openai.com/v1';
+const DEFAULT_OPENAI_COMPAT_MODEL = 'gpt-4o-mini';
+
 let cachedClient: GoogleGenAI | null = null;
 let cachedKey = '';
 
-function getAiClient(): GoogleGenAI {
+function sanitizeHttpsBaseUrl(raw: string | undefined): string {
+  const candidate = (raw || '').trim() || DEFAULT_OPENAI_COMPAT_BASE;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'https:') return '';
+    return parsed.toString().replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+export function getAiProviderStatus(): AiProviderStatus {
+  const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
+  const openaiKey = process.env.AI_API_KEY?.trim() || '';
+  const openaiBase = sanitizeHttpsBaseUrl(process.env.AI_BASE_URL);
+  const openaiCompatConfigured = Boolean(openaiKey && openaiBase);
+  const preferred = (process.env.AI_PROVIDER || '').trim().toLowerCase();
+
+  let activeProvider: 'gemini' | 'openai_compat' | 'none' = 'none';
+  if (preferred === 'openai_compat' && openaiCompatConfigured) {
+    activeProvider = 'openai_compat';
+  } else if (preferred === 'gemini' && geminiConfigured) {
+    activeProvider = 'gemini';
+  } else if (geminiConfigured) {
+    activeProvider = 'gemini';
+  } else if (openaiCompatConfigured) {
+    activeProvider = 'openai_compat';
+  }
+
+  const activeModel =
+    activeProvider === 'gemini'
+      ? HARMONY_MODEL
+      : activeProvider === 'openai_compat'
+      ? (process.env.AI_MODEL || '').trim() || DEFAULT_OPENAI_COMPAT_MODEL
+      : '';
+
+  return {
+    configured: activeProvider !== 'none',
+    activeProvider,
+    geminiConfigured,
+    openaiCompatConfigured,
+    activeModel,
+  };
+}
+
+function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim() || '';
   if (!apiKey) {
     throw Object.assign(new Error('مفتاح الذكاء الاصطناعي غير متوفر حالياً على الخادم.'), {
@@ -50,13 +107,14 @@ function getAiClient(): GoogleGenAI {
   return cachedClient;
 }
 
-const HARMONY_MODEL = 'gemini-helium';
-
 function extractJsonObject(raw: string | undefined): Record<string, unknown> {
   const text = (raw || '').trim();
   if (!text) throw new Error('لم يُرجع الذكاء الاصطناعي نتيجة.');
   const cleaned = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-  return JSON.parse(cleaned) as Record<string, unknown>;
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  const jsonSlice = start !== -1 && end > start ? cleaned.slice(start, end + 1) : cleaned;
+  return JSON.parse(jsonSlice) as Record<string, unknown>;
 }
 
 function clampScore(n: unknown): number {
@@ -74,13 +132,114 @@ function mapAiError(err: unknown): { status: number; message: string } {
   if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) {
     return { status: 429, message: 'وصلنا للحد المؤقت لطلبات الذكاء الاصطناعي. حاول بعد دقيقة.' };
   }
-  if (msg.includes('401') || msg.includes('403') || msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED')) {
+  if (
+    msg.includes('401') ||
+    msg.includes('403') ||
+    msg.includes('API_KEY_INVALID') ||
+    msg.includes('PERMISSION_DENIED')
+  ) {
     return { status: 503, message: 'تعذر التحقق من إعدادات الذكاء الاصطناعي على الخادم.' };
   }
   if (msg.includes('503') || msg.includes('UNAVAILABLE') || msg.includes('high demand')) {
     return { status: 503, message: 'محرك الذكاء الاصطناعي عليه ضغط لحظي حالياً. جرّب بعد ثوانٍ.' };
   }
-  return { status: 502, message: 'تعذر الاتصال بمحرك التناغم حالياً. حاول مرة ثانية.' };
+  return { status: 502, message: 'تعذر الاتصال بمحرك الذكاء الاصطناعي حالياً. حاول مرة ثانية.' };
+}
+
+async function callOpenAiCompatibleJson(params: {
+  systemInstruction: string;
+  prompt: string;
+  schemaHint: string;
+}): Promise<Record<string, unknown>> {
+  const apiKey = process.env.AI_API_KEY?.trim() || '';
+  const baseUrl = sanitizeHttpsBaseUrl(process.env.AI_BASE_URL);
+  const model = (process.env.AI_MODEL || '').trim() || DEFAULT_OPENAI_COMPAT_MODEL;
+
+  if (!apiKey || !baseUrl) {
+    throw Object.assign(new Error('مفتاح الذكاء الاصطناعي غير متوفر حالياً على الخادم.'), {
+      status: 503,
+      code: 'AI_KEY_MISSING',
+    });
+  }
+
+  const endpoint = baseUrl.endsWith('/chat/completions')
+    ? baseUrl
+    : `${baseUrl}/chat/completions`;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20_000);
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'system',
+            content: `${params.systemInstruction}\nأعد فقط كائن JSON صحيح يطابق الصيغة التالية:\n${params.schemaHint}`,
+          },
+          { role: 'user', content: params.prompt },
+        ],
+      }),
+    });
+    if (!res.ok) {
+      throw Object.assign(new Error(`UPSTREAM_${res.status}`), { status: res.status });
+    }
+    const data = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const raw = data?.choices?.[0]?.message?.content;
+    return extractJsonObject(raw);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function runStructuredAi(params: {
+  systemInstruction: string;
+  prompt: string;
+  schema: Record<string, unknown>;
+  schemaHint: string;
+}): Promise<Record<string, unknown>> {
+  const status = getAiProviderStatus();
+  if (!status.configured) {
+    throw Object.assign(new Error('مفتاح الذكاء الاصطناعي غير متوفر حالياً على الخادم.'), {
+      status: 503,
+      code: 'AI_KEY_MISSING',
+    });
+  }
+
+  if (status.activeProvider === 'openai_compat') {
+    return callOpenAiCompatibleJson({
+      systemInstruction: params.systemInstruction,
+      prompt: params.prompt,
+      schemaHint: params.schemaHint,
+    });
+  }
+
+  const ai = getGeminiClient();
+  const interaction = await ai.interactions.create({
+    model: HARMONY_MODEL,
+    input: params.prompt,
+    system_instruction: params.systemInstruction,
+    generation_config: {
+      thinking_level: 'low',
+    },
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: params.schema,
+    },
+    store: false,
+  });
+
+  return extractJsonObject(interaction.output_text);
 }
 
 export async function analyzeHarmony(params: {
@@ -100,7 +259,6 @@ export async function analyzeHarmony(params: {
   contextLabel?: string;
 }): Promise<HarmonyResult> {
   try {
-    const ai = getAiClient();
     const snippetBlock =
       params.recentSnippet && params.recentSnippet.length > 0
         ? `مقتطف مختصر من بداية الحوار (بدون أسماء أو معلومات شخصية):\n${params.recentSnippet
@@ -128,64 +286,37 @@ ${snippetBlock}
 
 أعد النتيجة بصيغة JSON مطابقة للـ schema وباللهجة العراقية المهذبة والدافئة.`;
 
-    const interaction = await ai.interactions.create({
-      model: HARMONY_MODEL,
-      input: prompt,
-      system_instruction:
+    const parsed = await runStructuredAi({
+      systemInstruction:
         'أنت محرك "تناغم فضفض" النفسي والاجتماعي الذكي. مهمتك قراءة الكيمياء والتوافق الحقيقي بين شخصين بصدق ودفء ولباقة عراقية راقية بدون مبالغة طفولية أو مجاملات فارغة. التزم دائماً بالخصوصية ولا تذكر أي أرقام أو أسماء.',
-      generation_config: {
-        thinking_level: 'low',
-      },
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            score: {
-              type: 'integer',
-              description: 'نسبة التناغم الحقيقية بين 15 و99',
+      prompt,
+      schema: {
+        type: 'object',
+        properties: {
+          score: { type: 'integer', description: 'نسبة التناغم الحقيقية بين 15 و99' },
+          title: { type: 'string', description: 'عنوان قصير شاعري ودافئ من 2 إلى 4 كلمات' },
+          summary: { type: 'string', description: 'شرح صادق من جملتين عن سبب الانسجام أو نقطة التوازن بينهما' },
+          sharedVibes: { type: 'array', items: { type: 'string' }, description: '3 وسوم قصيرة تصف الطاقة المشتركة' },
+          nextPrompt: { type: 'string', description: 'سؤال واحد عميق وممتع مخصص لهما لكسر الصمت وفتح حوار حقيقي' },
+          tip: { type: 'string', description: 'نصيحة لطيفة قصيرة لنجاح الجلسة بينهما' },
+          breakdown: {
+            type: 'object',
+            description: 'تقييم تفصيلي من 20 إلى 99 لأربع زوايا للتناغم',
+            properties: {
+              intellectual: { type: 'integer', description: 'الانسجام الفكري' },
+              warmth: { type: 'integer', description: 'دفء التفاعل' },
+              balance: { type: 'integer', description: 'توازن الحوار' },
+              listening: { type: 'integer', description: 'طاقة الاستماع' },
             },
-            title: {
-              type: 'string',
-              description: 'عنوان قصير شاعري ودافئ من 2 إلى 4 كلمات',
-            },
-            summary: {
-              type: 'string',
-              description: 'شرح صادق من جملتين عن سبب الانسجام أو نقطة التوازن بينهما',
-            },
-            sharedVibes: {
-              type: 'array',
-              items: { type: 'string' },
-              description: '3 وسوم قصيرة تصف الطاقة المشتركة',
-            },
-            nextPrompt: {
-              type: 'string',
-              description: 'سؤال واحد عميق وممتع مخصص لهما لكسر الصمت وفتح حوار حقيقي',
-            },
-            tip: {
-              type: 'string',
-              description: 'نصيحة لطيفة قصيرة لنجاح الجلسة بينهما',
-            },
-            breakdown: {
-              type: 'object',
-              description: 'تقييم تفصيلي من 20 إلى 99 لأربع زوايا للتناغم',
-              properties: {
-                intellectual: { type: 'integer', description: 'الانسجام الفكري' },
-                warmth: { type: 'integer', description: 'دفء التفاعل' },
-                balance: { type: 'integer', description: 'توازن الحوار' },
-                listening: { type: 'integer', description: 'طاقة الاستماع' },
-              },
-              required: ['intellectual', 'warmth', 'balance', 'listening'],
-            },
+            required: ['intellectual', 'warmth', 'balance', 'listening'],
           },
-          required: ['score', 'title', 'summary', 'sharedVibes', 'nextPrompt', 'tip', 'breakdown'],
         },
+        required: ['score', 'title', 'summary', 'sharedVibes', 'nextPrompt', 'tip', 'breakdown'],
       },
-      store: false,
+      schemaHint:
+        '{"score": 82, "title": "...", "summary": "...", "sharedVibes": ["...","...","..."], "nextPrompt": "...", "tip": "...", "breakdown": {"intellectual": 80, "warmth": 85, "balance": 78, "listening": 84}}',
     });
 
-    const parsed = extractJsonObject(interaction.output_text);
     const sharedVibesRaw = Array.isArray(parsed.sharedVibes) ? parsed.sharedVibes : [];
     const sharedVibes = sharedVibesRaw
       .map((v) => String(v).trim().slice(0, 28))
@@ -224,39 +355,29 @@ export async function generateSmartSpark(params: {
   recentSnippet?: string[];
 }): Promise<SparkResult> {
   try {
-    const ai = getAiClient();
     const snippetBlock =
       params.recentSnippet && params.recentSnippet.length > 0
         ? `آخر سطور الحوار:\n${params.recentSnippet.slice(-6).map((s) => `- ${s.slice(0, 140)}`).join('\n')}`
         : 'بداية الجلسة، لا توجد رسائل سابقة.';
 
-    const interaction = await ai.interactions.create({
-      model: HARMONY_MODEL,
-      input: `ولّد سؤالاً ذكياً ومبتكراً يكسر الصمت في جلسة "فضفض" عراقية.
+    const parsed = await runStructuredAi({
+      systemInstruction:
+        'أنت صانع أسئلة عميقة وممتعة باللهجة العراقية اللطيفة. اكتب سؤالاً واحداً إبداعياً قصيراً ومحترماً يحفز الفضفضة والضحك الصادق أو التأمل بدون أسئلة شخصية محرجة.',
+      prompt: `ولّد سؤالاً ذكياً ومبتكراً يكسر الصمت في جلسة "فضفض" عراقية.
 القسم: ${params.category}
 المزاج: ${params.moods.join('، ') || 'عام'}
 ${snippetBlock}`,
-      system_instruction:
-        'أنت صانع أسئلة عميقة وممتعة باللهجة العراقية اللطيفة. اكتب سؤالاً واحداً إبداعياً قصيراً ومحترماً يحفز الفضفضة والضحك الصادق أو التأمل بدون أسئلة شخصية محرجة.',
-      generation_config: {
-        thinking_level: 'low',
-      },
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            question: { type: 'string', description: 'السؤال باللهجة العراقية اللطيفة' },
-            why: { type: 'string', description: 'جملة قصيرة جداً ليش هذا السؤال حلو الآن' },
-          },
-          required: ['question', 'why'],
+      schema: {
+        type: 'object',
+        properties: {
+          question: { type: 'string', description: 'السؤال باللهجة العراقية اللطيفة' },
+          why: { type: 'string', description: 'جملة قصيرة جداً ليش هذا السؤال حلو الآن' },
         },
+        required: ['question', 'why'],
       },
-      store: false,
+      schemaHint: '{"question": "...", "why": "..."}',
     });
 
-    const parsed = extractJsonObject(interaction.output_text);
     return {
       question: String(parsed.question || '').trim().slice(0, 220),
       category: params.category,
@@ -270,31 +391,21 @@ ${snippetBlock}`,
 
 export async function generateVentReflection(text: string): Promise<ReflectionResult> {
   try {
-    const ai = getAiClient();
-    const interaction = await ai.interactions.create({
-      model: HARMONY_MODEL,
-      input: `شخص عراقي كتب هذه الفضفضة:\n"${text.slice(0, 500)}"\nقدّم احتواءً هادئاً وصادقاً من جملتين وجملة افتتاحية تساعده يبدأ جلسة مع مستمع.`,
-      system_instruction:
+    const parsed = await runStructuredAi({
+      systemInstruction:
         'أنت صديق عراقي حكيم وهادئ. ردك قصير، إنساني، خالٍ من الكلام الآلي أو المواعظ الطويلة. إذا لاحظت ألماً شديداً كن داعماً بلطف.',
-      generation_config: {
-        thinking_level: 'low',
-      },
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            reflection: { type: 'string', description: 'تعاطف واحتواء صادق في جملتين' },
-            gentleOpening: { type: 'string', description: 'جملة افتتاحية جاهزة لبدء الفضفضة مع مستمع' },
-          },
-          required: ['reflection', 'gentleOpening'],
+      prompt: `شخص عراقي كتب هذه الفضفضة:\n"${text.slice(0, 500)}"\nقدّم احتواءً هادئاً وصادقاً من جملتين وجملة افتتاحية تساعده يبدأ جلسة مع مستمع.`,
+      schema: {
+        type: 'object',
+        properties: {
+          reflection: { type: 'string', description: 'تعاطف واحتواء صادق في جملتين' },
+          gentleOpening: { type: 'string', description: 'جملة افتتاحية جاهزة لبدء الفضفضة مع مستمع' },
         },
+        required: ['reflection', 'gentleOpening'],
       },
-      store: false,
+      schemaHint: '{"reflection": "...", "gentleOpening": "..."}',
     });
 
-    const parsed = extractJsonObject(interaction.output_text);
     return {
       reflection: String(parsed.reflection || '').trim().slice(0, 280),
       gentleOpening: String(parsed.gentleOpening || '').trim().slice(0, 180),

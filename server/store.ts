@@ -56,6 +56,8 @@ export interface AdminPermissions {
   vents: boolean;
   ipBlocks: boolean;
   ads: boolean;
+  launch: boolean;
+  updates: boolean;
 }
 
 export const OWNER_PERMISSIONS: AdminPermissions = {
@@ -71,6 +73,8 @@ export const OWNER_PERMISSIONS: AdminPermissions = {
   vents: true,
   ipBlocks: true,
   ads: true,
+  launch: true,
+  updates: true,
 };
 
 export const DEFAULT_ADMIN_PERMISSIONS: AdminPermissions = {
@@ -86,6 +90,8 @@ export const DEFAULT_ADMIN_PERMISSIONS: AdminPermissions = {
   vents: false,
   ipBlocks: false,
   ads: false,
+  launch: false,
+  updates: false,
 };
 
 export function normalizeAdminPermissions(raw?: Partial<AdminPermissions> | null): AdminPermissions {
@@ -103,6 +109,8 @@ export function normalizeAdminPermissions(raw?: Partial<AdminPermissions> | null
     vents: Boolean(raw.vents),
     ipBlocks: Boolean(raw.ipBlocks),
     ads: Boolean(raw.ads),
+    launch: Boolean(raw.launch),
+    updates: Boolean(raw.updates),
   };
 }
 
@@ -262,6 +270,8 @@ export type SecurityEventType =
   | 'STAFF_UPDATED'
   | 'ANNOUNCEMENT_UPDATED'
   | 'ADS_UPDATED'
+  | 'LAUNCH_UPDATED'
+  | 'UPDATES_CHANGED'
   | 'VENT_DELETED';
 
 export interface SecurityEvent {
@@ -517,6 +527,245 @@ function normalizeAdsConfig(raw: unknown): AdsConfig {
   };
 }
 
+export interface LaunchWaitlistEntry {
+  id: string;
+  contact: string;
+  note: string;
+  createdAt: number;
+}
+
+export interface LaunchConfig {
+  enabled: boolean;
+  badgeText: string;
+  title: string;
+  subtitle: string;
+  targetAt: number;
+  startedAt: number;
+  autoOpenOnZero: boolean;
+  waitlistEnabled: boolean;
+  highlights: string[];
+  ctaText: string;
+  ctaUrl: string;
+}
+
+export type UpdateCategory = 'feature' | 'improvement' | 'security' | 'fix';
+
+export interface UpdateItem {
+  id: string;
+  version: string;
+  title: string;
+  summary: string;
+  details: string[];
+  category: UpdateCategory;
+  pinned: boolean;
+  published: boolean;
+  dateLabel: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+const VALID_UPDATE_CATEGORIES: UpdateCategory[] = ['feature', 'improvement', 'security', 'fix'];
+
+function createDefaultLaunchConfig(): LaunchConfig {
+  const now = Date.now();
+  return {
+    enabled: false,
+    badgeText: 'قريباً — الإطلاق الرسمي',
+    title: 'نحضّر لكم تجربة فضفضة أهدأ وأقرب لقلوبكم',
+    subtitle:
+      'مساحة عراقية آمنة للفضفضة والاستماع بدون تسجيل حساب، بدرع حماية متطور، تناغم ذكي، وغرف أصدقاء خاصة.',
+    targetAt: now + 3 * 24 * 60 * 60 * 1000,
+    startedAt: now,
+    autoOpenOnZero: false,
+    waitlistEnabled: true,
+    highlights: [
+      'درع حماية عربي ذكي يمنع الإزعاج والروابط والأرقام',
+      'قياس تناغم حقيقي داخل المحادثة بالذكاء الاصطناعي',
+      'وضع سري يحمي اسمك مع حظر فوري لأي سؤال عنه',
+    ],
+    ctaText: '',
+    ctaUrl: '',
+  };
+}
+
+function createDefaultUpdates(): UpdateItem[] {
+  const now = Date.now();
+  const day = 24 * 60 * 60 * 1000;
+  return [
+    {
+      id: 'upd-v3-3',
+      version: 'v3.3',
+      title: 'صفحة الافتتاح بالعد التنازلي وسجل التحديثات',
+      summary: 'أضفنا شاشة افتتاح رسمية بحركات جذابة وعدّ تنازلي مباشر وصفحة تحديثات منظمة يتحكم بها المالك بالكامل.',
+      details: [
+        'عدّ تنازلي حي بالأيام والساعات والدقائق والثواني مع شريط تقدّم نحو لحظة الإطلاق.',
+        'قائمة انتظار للتنبيه عند الافتتاح مع إمكانية إدارتها وتصديرها من لوحة الإدارة.',
+        'صفحة تحديثات مصنّفة (جديد، تحسين، أمان، إصلاح) قابلة للتعديل والإخفاء والتثبيت.',
+        'دعم مرن لمفاتيح الذكاء الاصطناعي عبر متغيرات البيئة على الخادم.',
+      ],
+      category: 'feature',
+      pinned: true,
+      published: true,
+      dateLabel: '23 ديسمبر 2026',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'upd-v3-2',
+      version: 'v3.2',
+      title: 'نظام المساحات الإعلانية والتحكم الكامل',
+      summary: 'مساحات رعاية أنيقة فوق حائط الفضفضة وبعد انتهاء المحادثة مع تحكم شامل وتحديث فوري لجميع الزوار.',
+      details: [
+        'تشغيل أو إخفاء جميع الإعلانات بضغطة واحدة أو لكل إعلان بشكل منفصل.',
+        '6 أنظمة ألوان و3 أنماط بطاقات ومعاينة حية قبل النشر.',
+        'جدولة بتاريخ بداية ونهاية وعداد مباشر للمشاهدات والنقرات ونسبة النقر.',
+      ],
+      category: 'feature',
+      pinned: false,
+      published: true,
+      dateLabel: '23 ديسمبر 2026',
+      createdAt: now - day,
+      updatedAt: now - day,
+    },
+    {
+      id: 'upd-v3-1',
+      version: 'v3.1',
+      title: 'تحديث مركز الإدارة والصلاحيات المستقلة والأمان',
+      summary: 'تعزيز حماية الخادم وفصل كل صلاحية بشكل مستقل مع حظر بمدد وأسباب مخصصة وأكواد دعوة عشوائية.',
+      details: [
+        'فصل صلاحيات الصيانة، الشريط والبث الفوري، حظر الشبكات، حذف الفضفضات، الإعلانات، الافتتاح، والتحديثات.',
+        'حظر مؤقت بمدة مخصصة (دقائق/ساعات/أيام حتى سنة أو دائم) مع أسباب جاهزة أو نص حر.',
+        'توليد أكواد دعوة عشوائية فردية وبالدفعات، وزر «الرئيسية» داخل شريط المحادثة.',
+        'تشفير كلمات المرور والتحقق الصارم من الجلسات وحماية كل مسارات الإدارة.',
+      ],
+      category: 'security',
+      pinned: false,
+      published: true,
+      dateLabel: '22 ديسمبر 2026',
+      createdAt: now - 2 * day,
+      updatedAt: now - 2 * day,
+    },
+    {
+      id: 'upd-v3-0',
+      version: 'v3.0',
+      title: 'إطلاق فضفض وتناغم الذكاء الاصطناعي والوضع السري',
+      summary: 'هوية جديدة أهدأ وأكثر ترتيباً مع نظام أصدقاء دائم، تناغم ذكي، ووضع سري يحمي خصوصية الاسم.',
+      details: [
+        'قياس نسبة التناغم داخل المحادثة واقتراح أسئلة لكسر الصمت.',
+        'إمكانية إضافة اسم اختياري وتفعيل الوضع السري لمنع ظهوره وحظر السائل مؤقتاً.',
+        'حائط الفضفضة المجهول وتحديثات الواجهة المتجاوبة مع الجوال.',
+      ],
+      category: 'improvement',
+      pinned: false,
+      published: true,
+      dateLabel: '20 ديسمبر 2026',
+      createdAt: now - 4 * day,
+      updatedAt: now - 4 * day,
+    },
+  ];
+}
+
+function normalizeLaunchConfig(raw: unknown): LaunchConfig {
+  const def = createDefaultLaunchConfig();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<LaunchConfig>;
+  const targetAt =
+    typeof obj.targetAt === 'number' && Number.isFinite(obj.targetAt) && obj.targetAt > 0
+      ? Math.floor(obj.targetAt)
+      : def.targetAt;
+  const startedAt =
+    typeof obj.startedAt === 'number' && Number.isFinite(obj.startedAt) && obj.startedAt > 0
+      ? Math.floor(obj.startedAt)
+      : def.startedAt;
+  const highlights = Array.isArray(obj.highlights)
+    ? obj.highlights
+        .map((h) => String(h || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 120))
+        .filter(Boolean)
+        .slice(0, 6)
+    : def.highlights;
+  return {
+    enabled: typeof obj.enabled === 'boolean' ? obj.enabled : def.enabled,
+    badgeText:
+      typeof obj.badgeText === 'string'
+        ? obj.badgeText.replace(/[\r\n]+/g, ' ').trim().slice(0, 50)
+        : def.badgeText,
+    title:
+      typeof obj.title === 'string'
+        ? obj.title.replace(/[\r\n]+/g, ' ').trim().slice(0, 120) || def.title
+        : def.title,
+    subtitle:
+      typeof obj.subtitle === 'string'
+        ? obj.subtitle.replace(/[\r\n]+/g, ' ').trim().slice(0, 320)
+        : def.subtitle,
+    targetAt,
+    startedAt,
+    autoOpenOnZero:
+      typeof obj.autoOpenOnZero === 'boolean' ? obj.autoOpenOnZero : def.autoOpenOnZero,
+    waitlistEnabled:
+      typeof obj.waitlistEnabled === 'boolean' ? obj.waitlistEnabled : def.waitlistEnabled,
+    highlights,
+    ctaText:
+      typeof obj.ctaText === 'string'
+        ? obj.ctaText.replace(/[\r\n]+/g, ' ').trim().slice(0, 50)
+        : '',
+    ctaUrl: obj.ctaUrl !== undefined ? sanitizeAdUrl(obj.ctaUrl) : '',
+  };
+}
+
+function normalizeUpdateItem(raw: Partial<UpdateItem>, fallback?: UpdateItem): UpdateItem {
+  const now = Date.now();
+  const base: UpdateItem = fallback || {
+    id: `upd-${now}-${crypto.randomBytes(3).toString('hex')}`,
+    version: 'v1.0',
+    title: '',
+    summary: '',
+    details: [],
+    category: 'feature',
+    pinned: false,
+    published: true,
+    dateLabel: new Intl.DateTimeFormat('ar-IQ', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    }).format(new Date(now)),
+    createdAt: now,
+    updatedAt: now,
+  };
+  const details = Array.isArray(raw.details)
+    ? raw.details
+        .map((d) => String(d || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 220))
+        .filter(Boolean)
+        .slice(0, 12)
+    : base.details;
+  return {
+    id: base.id,
+    version:
+      typeof raw.version === 'string'
+        ? raw.version.replace(/[\r\n]+/g, ' ').trim().slice(0, 24) || base.version
+        : base.version,
+    title:
+      typeof raw.title === 'string'
+        ? raw.title.replace(/[\r\n]+/g, ' ').trim().slice(0, 120)
+        : base.title,
+    summary:
+      typeof raw.summary === 'string'
+        ? raw.summary.replace(/[\r\n]+/g, ' ').trim().slice(0, 320)
+        : base.summary,
+    details,
+    category: VALID_UPDATE_CATEGORIES.includes(raw.category as UpdateCategory)
+      ? (raw.category as UpdateCategory)
+      : base.category,
+    pinned: typeof raw.pinned === 'boolean' ? raw.pinned : base.pinned,
+    published: typeof raw.published === 'boolean' ? raw.published : base.published,
+    dateLabel:
+      typeof raw.dateLabel === 'string'
+        ? raw.dateLabel.replace(/[\r\n]+/g, ' ').trim().slice(0, 48) || base.dateLabel
+        : base.dateLabel,
+    createdAt: base.createdAt,
+    updatedAt: now,
+  };
+}
+
 interface StoreData {
   secret: string;
   adminPasswordHash: string | null;
@@ -525,6 +774,9 @@ interface StoreData {
   ownerTagline: string;
   announcement: SiteAnnouncement | null;
   adsConfig: AdsConfig;
+  launchConfig: LaunchConfig;
+  launchWaitlist: LaunchWaitlistEntry[];
+  updates: UpdateItem[];
   delegatedAdmins: DelegatedAdminAccount[];
   invites: {
     active: ActiveInvite[];
@@ -594,6 +846,19 @@ function loadStore(): StoreData {
           parsed.adsConfig !== undefined
             ? normalizeAdsConfig(parsed.adsConfig)
             : createDefaultAdsConfig(),
+        launchConfig:
+          parsed.launchConfig !== undefined
+            ? normalizeLaunchConfig(parsed.launchConfig)
+            : createDefaultLaunchConfig(),
+        launchWaitlist: Array.isArray(parsed.launchWaitlist)
+          ? parsed.launchWaitlist.slice(0, 500)
+          : [],
+        updates: Array.isArray(parsed.updates)
+          ? parsed.updates
+              .filter((u): u is UpdateItem => Boolean(u && typeof u === 'object' && typeof u.id === 'string'))
+              .slice(0, 60)
+              .map((u) => normalizeUpdateItem(u, u))
+          : createDefaultUpdates(),
         delegatedAdmins: Array.isArray(parsed.delegatedAdmins) ? parsed.delegatedAdmins : [],
         invites: {
           active: Array.isArray(parsed.invites?.active) ? parsed.invites.active : [],
@@ -626,6 +891,9 @@ function loadStore(): StoreData {
     ownerTagline: '',
     announcement: null,
     adsConfig: createDefaultAdsConfig(),
+    launchConfig: createDefaultLaunchConfig(),
+    launchWaitlist: [],
+    updates: createDefaultUpdates(),
     delegatedAdmins: [],
     invites: { active: [], used: [] },
     users: {},
@@ -1340,6 +1608,9 @@ export function resetDatabase(preserveAdminPassword = true): void {
     ownerTagline: '',
     announcement: null,
     adsConfig: state.adsConfig || createDefaultAdsConfig(),
+    launchConfig: state.launchConfig || createDefaultLaunchConfig(),
+    launchWaitlist: [],
+    updates: state.updates || createDefaultUpdates(),
     delegatedAdmins: [],
     invites: { active: [], used: [] },
     users: {},
@@ -2750,4 +3021,163 @@ export function recordAdImpression(id: string): boolean {
   persistStore();
   return true;
 }
+
+// --- Launch Countdown Page & Waitlist ---
+export function getLaunchConfig(): LaunchConfig {
+  if (!state.launchConfig) state.launchConfig = createDefaultLaunchConfig();
+  return { ...state.launchConfig, highlights: [...state.launchConfig.highlights] };
+}
+
+export function getPublicLaunchConfig() {
+  const cfg = getLaunchConfig();
+  const isZeroAndAutoOpen = cfg.autoOpenOnZero && Date.now() >= cfg.targetAt;
+  return {
+    ...cfg,
+    enabled: cfg.enabled && !isZeroAndAutoOpen,
+    waitlistCount: (state.launchWaitlist || []).length,
+  };
+}
+
+export function updateLaunchConfig(patch: Partial<LaunchConfig>): LaunchConfig {
+  const current = getLaunchConfig();
+  const next = normalizeLaunchConfig({
+    ...current,
+    ...patch,
+    startedAt:
+      typeof patch.targetAt === 'number' && patch.targetAt !== current.targetAt
+        ? Date.now()
+        : patch.startedAt ?? current.startedAt,
+  });
+  state.launchConfig = next;
+  logSecurityEvent({
+    type: 'LAUNCH_UPDATED',
+    severity: 'info',
+    summary: `تحديث صفحة الافتتاح (الحالة: ${next.enabled ? 'مفعّلة' : 'مغلقة'})`,
+  });
+  persistStore();
+  return getLaunchConfig();
+}
+
+export function listLaunchWaitlist(): LaunchWaitlistEntry[] {
+  if (!Array.isArray(state.launchWaitlist)) state.launchWaitlist = [];
+  return [...state.launchWaitlist].sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export function addLaunchWaitlistEntry(
+  contactRaw: string,
+  noteRaw = ''
+): { ok: boolean; message?: string; entry?: LaunchWaitlistEntry } {
+  if (!Array.isArray(state.launchWaitlist)) state.launchWaitlist = [];
+  if (state.launchWaitlist.length >= 500) {
+    return { ok: false, message: 'اكتملت قائمة الانتظار حالياً.' };
+  }
+  const contact = contactRaw.replace(/[\r\n]+/g, ' ').trim().slice(0, 120);
+  if (contact.length < 3) {
+    return { ok: false, message: 'أدخل اسماً أو بريداً أو حساباً صحيحاً للتنبيه.' };
+  }
+  const note = noteRaw.replace(/[\r\n]+/g, ' ').trim().slice(0, 160);
+  const existing = state.launchWaitlist.find(
+    (x) => x.contact.toLowerCase() === contact.toLowerCase()
+  );
+  if (existing) {
+    return { ok: false, message: 'تم تسجيلك بالفعل في قائمة الانتظار!' };
+  }
+  const entry: LaunchWaitlistEntry = {
+    id: `wl-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+    contact,
+    note,
+    createdAt: Date.now(),
+  };
+  state.launchWaitlist.unshift(entry);
+  persistStore();
+  return { ok: true, entry };
+}
+
+export function deleteLaunchWaitlistEntry(id: string): boolean {
+  if (!Array.isArray(state.launchWaitlist)) return false;
+  const before = state.launchWaitlist.length;
+  state.launchWaitlist = state.launchWaitlist.filter((e) => e.id !== id);
+  if (state.launchWaitlist.length !== before) {
+    persistStore();
+    return true;
+  }
+  return false;
+}
+
+export function clearLaunchWaitlist(): number {
+  const count = (state.launchWaitlist || []).length;
+  state.launchWaitlist = [];
+  persistStore();
+  return count;
+}
+
+// --- Updates / Changelog ---
+export function listUpdates(includeUnpublished = false): UpdateItem[] {
+  if (!Array.isArray(state.updates)) state.updates = createDefaultUpdates();
+  return [...state.updates]
+    .filter((u) => includeUnpublished || u.published)
+    .sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      return b.createdAt - a.createdAt;
+    });
+}
+
+export function createUpdateItem(
+  payload: Partial<UpdateItem>
+): { ok: boolean; update?: UpdateItem; message?: string } {
+  if (!Array.isArray(state.updates)) state.updates = createDefaultUpdates();
+  if (state.updates.length >= 60) {
+    return { ok: false, message: 'الحد الأقصى لسجل التحديثات هو 60 تحديثاً.' };
+  }
+  const item = normalizeUpdateItem(payload);
+  if (!item.title) {
+    return { ok: false, message: 'اكتب عنوان التحديث.' };
+  }
+  state.updates.unshift(item);
+  logSecurityEvent({
+    type: 'UPDATES_CHANGED',
+    severity: 'info',
+    summary: `إضافة تحديث جديد ${item.version}: ${item.title.slice(0, 40)}`,
+  });
+  persistStore();
+  return { ok: true, update: item };
+}
+
+export function editUpdateItem(
+  id: string,
+  payload: Partial<UpdateItem>
+): { ok: boolean; update?: UpdateItem; message?: string } {
+  if (!Array.isArray(state.updates)) state.updates = createDefaultUpdates();
+  const idx = state.updates.findIndex((u) => u.id === id);
+  if (idx === -1) return { ok: false, message: 'التحديث غير موجود.' };
+  const next = normalizeUpdateItem(payload, state.updates[idx]);
+  if (!next.title) {
+    return { ok: false, message: 'عنوان التحديث مطلوب.' };
+  }
+  state.updates[idx] = next;
+  logSecurityEvent({
+    type: 'UPDATES_CHANGED',
+    severity: 'info',
+    summary: `تعديل تحديث ${next.version}: ${next.title.slice(0, 40)}`,
+  });
+  persistStore();
+  return { ok: true, update: next };
+}
+
+export function deleteUpdateItem(id: string): boolean {
+  if (!Array.isArray(state.updates)) return false;
+  const before = state.updates.length;
+  state.updates = state.updates.filter((u) => u.id !== id);
+  if (state.updates.length !== before) {
+    logSecurityEvent({
+      type: 'UPDATES_CHANGED',
+      severity: 'info',
+      summary: `حذف تحديث (${id})`,
+    });
+    persistStore();
+    return true;
+  }
+  return false;
+}
+
 
