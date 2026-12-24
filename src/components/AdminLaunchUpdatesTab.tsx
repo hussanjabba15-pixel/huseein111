@@ -25,9 +25,12 @@ import {
 import type { User } from 'firebase/auth';
 import {
   isFirebaseEnabled,
+  isStandaloneBrowser,
   signInCloudAdmin,
+  signInCloudAdminRedirect,
   signOutCloudAdmin,
   subscribeCloudAuth,
+  subscribeRedirectAuthError,
 } from '../lib/firebase';
 import {
   deleteCloudUpdate,
@@ -87,24 +90,74 @@ export function CloudSyncCard({
   const [cloudUser, setCloudUser] = useState<User | null>(null);
   const [busy, setBusy] = useState(false);
   const [syncingAll, setSyncingAll] = useState(false);
+  const [authErrorMsg, setAuthErrorMsg] = useState<string | null>(null);
+
+  const formatCloudAuthError = (err: unknown): string => {
+    const code =
+      err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
+    const host = typeof window !== 'undefined' ? window.location.hostname : 'fadfad.hostless.app';
+    if (code === 'auth/unauthorized-domain') {
+      return `الدومين (${host}) غير مضاف بعد في Firebase Authorized domains. أضفه من: Firebase Console ← Authentication ← Settings ← Authorized domains.`;
+    }
+    if (code === 'auth/popup-blocked') {
+      return 'المتصفح حجب نافذة تسجيل الدخول (Popup). جرّب زر «دخول مباشر للجوال» بالأسفل.';
+    }
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      return 'أُغلقت نافذة تسجيل الدخول قبل إتمام الربط. جرّب «دخول مباشر للجوال» إذا تكررت.';
+    }
+    if (code === 'auth/operation-not-allowed') {
+      return 'تسجيل الدخول بـ Google غير مفعّل في Firebase Console ← Authentication ← Sign-in method.';
+    }
+    if (code === 'auth/network-request-failed') {
+      return 'انقطع الاتصال بخدمة Google أثناء الربط. تأكد من الإنترنت وجرّب مجدداً.';
+    }
+    if (code) return `تعذر تسجيل الدخول إلى Google (${code}).`;
+    return 'تعذر تسجيل الدخول إلى Google. جرّب مرة أخرى.';
+  };
 
   useEffect(() => {
-    return subscribeCloudAuth((u) => {
+    const unsubAuth = subscribeCloudAuth((u) => {
       setCloudUser(u);
+      if (u) setAuthErrorMsg(null);
       onSynced?.(u);
     });
-  }, [onSynced]);
+    const unsubErr = subscribeRedirectAuthError((err) => {
+      const msg = formatCloudAuthError(err);
+      setAuthErrorMsg(msg);
+      showToast(msg);
+    });
+    return () => {
+      unsubAuth();
+      unsubErr();
+    };
+  }, [onSynced, showToast]);
 
   if (!isFirebaseEnabled) return null;
 
   const handleSignIn = async () => {
     setBusy(true);
+    setAuthErrorMsg(null);
     try {
       const u = await signInCloudAdmin();
       if (u) showToast(`تم ربط السحابة الدائمة بحساب ${u.email}`);
-    } catch {
-      showToast('تعذر تسجيل الدخول إلى Google. جرّب مرة أخرى.');
+    } catch (err) {
+      const msg = formatCloudAuthError(err);
+      setAuthErrorMsg(msg);
+      showToast(msg);
     } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRedirectSignIn = async () => {
+    setBusy(true);
+    setAuthErrorMsg(null);
+    try {
+      await signInCloudAdminRedirect();
+    } catch (err) {
+      const msg = formatCloudAuthError(err);
+      setAuthErrorMsg(msg);
+      showToast(msg);
       setBusy(false);
     }
   };
@@ -159,6 +212,11 @@ export function CloudSyncCard({
               ? 'كل الإعدادات، الإعلانات، الافتتاح، التحديثات، الأكواد، البلاغات، والفضفضة تنحفظ سحابياً ولا تتغير عند تحديث الكود.'
               : 'سجّل بحساب المالك على Google حتى تنحفظ كل البيانات سحابياً وتبقى ثابتة بعد أي تحديث على GitHub أو Hostless.'}
           </p>
+          {authErrorMsg && (
+            <p className="text-[11px] font-bold text-red-600 dark:text-red-400 leading-relaxed pt-1" role="alert">
+              {authErrorMsg}
+            </p>
+          )}
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -183,15 +241,27 @@ export function CloudSyncCard({
             <span>فصل</span>
           </button>
         ) : (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleSignIn}
-            className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer disabled:opacity-50"
-          >
-            <Cloud className="w-3.5 h-3.5" />
-            <span>{busy ? 'جاري الربط...' : 'ربط بحساب Google'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleSignIn}
+              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer disabled:opacity-50"
+            >
+              <Cloud className="w-3.5 h-3.5" />
+              <span>{busy ? 'جاري الربط...' : 'ربط بحساب Google'}</span>
+            </button>
+            {isStandaloneBrowser() && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleRedirectSignIn}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-emerald-500/45 bg-white dark:bg-[#0a0f1d] text-emerald-800 dark:text-emerald-200 font-bold cursor-pointer disabled:opacity-50"
+              >
+                <span>دخول مباشر للجوال</span>
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>

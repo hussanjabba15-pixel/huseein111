@@ -70,9 +70,15 @@ export default function App() {
     typeof window !== 'undefined' ? getStoredInterests() : []
   );
   const [userGender, setUserGender] = useState<Gender | null>(() => getStoredGender());
-  const [adminOpen, setAdminOpen] = useState(
-    () => typeof window !== 'undefined' && window.location.pathname === '/admin'
-  );
+  const [adminOpen, setAdminOpen] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    if (window.location.pathname === '/admin') return true;
+    try {
+      return window.sessionStorage.getItem('fadfad_cloud_redirect_pending') === '1';
+    } catch {
+      return false;
+    }
+  });
 
   const [userUuid, setUserUuid] = useState<string>(() => getOrCreateUserUuid());
   const [userShortCode, setUserShortCode] = useState<string | null>(() => getStoredShortCode());

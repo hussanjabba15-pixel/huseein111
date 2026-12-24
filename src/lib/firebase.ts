@@ -2,8 +2,10 @@ import { getApp, getApps, initializeApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
   getAuth,
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -54,7 +56,20 @@ export const db =
 
 export const auth = app ? getAuth(app) : null;
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
+
 export const isFirebaseEnabled = Boolean(db && auth);
+
+export function isStandaloneBrowser(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self === window.top;
+  } catch {
+    return false;
+  }
+}
+
+export const CLOUD_REDIRECT_FLAG_KEY = 'fadfad_cloud_redirect_pending';
 
 export function handleFirestoreError(
   error: unknown,
@@ -98,14 +113,69 @@ export async function testFirestoreConnection(): Promise<boolean> {
   }
 }
 
+let redirectResultError: unknown = null;
+let redirectResultChecked = false;
+const redirectListeners = new Set<(err: unknown) => void>();
+
+export function subscribeRedirectAuthError(cb: (err: unknown) => void): () => void {
+  redirectListeners.add(cb);
+  if (redirectResultChecked && redirectResultError) {
+    cb(redirectResultError);
+  }
+  return () => {
+    redirectListeners.delete(cb);
+  };
+}
+
 if (typeof window !== 'undefined' && isFirebaseEnabled) {
   void testFirestoreConnection();
+  if (auth && isStandaloneBrowser()) {
+    void getRedirectResult(auth)
+      .then(() => {
+        redirectResultChecked = true;
+        try {
+          window.sessionStorage.removeItem(CLOUD_REDIRECT_FLAG_KEY);
+        } catch {}
+      })
+      .catch((err) => {
+        redirectResultChecked = true;
+        redirectResultError = err;
+        try {
+          window.sessionStorage.removeItem(CLOUD_REDIRECT_FLAG_KEY);
+        } catch {}
+        redirectListeners.forEach((fn) => fn(err));
+      });
+  }
 }
 
 export async function signInCloudAdmin(): Promise<User | null> {
   if (!auth) return null;
-  const cred = await signInWithPopup(auth, googleProvider);
-  return cred.user;
+  try {
+    const cred = await signInWithPopup(auth, googleProvider);
+    return cred.user;
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
+    if (
+      isStandaloneBrowser() &&
+      (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment')
+    ) {
+      try {
+        window.sessionStorage.setItem(CLOUD_REDIRECT_FLAG_KEY, '1');
+      } catch {}
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function signInCloudAdminRedirect(): Promise<void> {
+  if (!auth || !isStandaloneBrowser()) return;
+  try {
+    window.sessionStorage.setItem(CLOUD_REDIRECT_FLAG_KEY, '1');
+  } catch {}
+  await signInWithRedirect(auth, googleProvider);
 }
 
 export async function signOutCloudAdmin(): Promise<void> {
