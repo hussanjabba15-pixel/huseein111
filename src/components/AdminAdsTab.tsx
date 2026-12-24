@@ -11,6 +11,14 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import type { User } from 'firebase/auth';
+import { subscribeCloudAuth } from '../lib/firebase';
+import {
+  deleteCloudAd,
+  fetchCloudAdsConfig,
+  saveCloudAd,
+  saveCloudAdsMeta,
+} from '../lib/cloudStore';
 import type { AdBannerStyle, AdItem, AdPlacement, AdTheme, AdsConfig } from '../types';
 import { AdBannerCard } from './AdBanner';
 
@@ -144,31 +152,45 @@ export default function AdminAdsTab({
   showToast: (msg: string) => void;
 }) {
   const [config, setConfig] = useState<AdsConfig | null>(null);
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<DraftAd | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
+  useEffect(() => {
+    return subscribeCloudAuth(setCloudUser);
+  }, []);
+
   const loadAds = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/admin/ads', {
-        cache: 'no-store',
-        headers: { Authorization: `Bearer ${adminToken}` },
-      });
-      const data = await res.json();
-      if (res.ok && data.ok) {
-        setConfig({
-          masterEnabled: Boolean(data.masterEnabled),
-          rotateSeconds: typeof data.rotateSeconds === 'number' ? data.rotateSeconds : 8,
-          ads: Array.isArray(data.ads) ? data.ads : [],
-        });
+      const [res, cloudAds] = await Promise.all([
+        fetch('/api/admin/ads', {
+          cache: 'no-store',
+          headers: { Authorization: `Bearer ${adminToken}` },
+        }).catch(() => null),
+        cloudUser ? fetchCloudAdsConfig(true).catch(() => null) : Promise.resolve(null),
+      ]);
+      if (cloudAds && (cloudAds.ads.length > 0 || cloudAds.masterEnabled)) {
+        setConfig(cloudAds);
+        return;
+      }
+      if (res?.ok) {
+        const data = await res.json();
+        if (data.ok) {
+          setConfig({
+            masterEnabled: Boolean(data.masterEnabled),
+            rotateSeconds: typeof data.rotateSeconds === 'number' ? data.rotateSeconds : 8,
+            ads: Array.isArray(data.ads) ? data.ads : [],
+          });
+        }
       }
     } finally {
       setLoading(false);
     }
-  }, [adminToken]);
+  }, [adminToken, cloudUser]);
 
   useEffect(() => {
     loadAds();
@@ -194,6 +216,11 @@ export default function AdminAdsTab({
       const data = await res.json();
       if (res.ok && data.ok) {
         applyResponseConfig(data);
+        if (cloudUser) {
+          await saveCloudAdsMeta(Boolean(data.masterEnabled), Number(data.rotateSeconds ?? 8)).catch(
+            () => {}
+          );
+        }
         showToast(
           patch.masterEnabled !== undefined
             ? patch.masterEnabled
@@ -221,6 +248,13 @@ export default function AdminAdsTab({
       const data = await res.json();
       if (res.ok && data.ok) {
         applyResponseConfig(data);
+        if (cloudUser) {
+          const updated = (data.ads as AdItem[] | undefined)?.find((x) => x.id === ad.id) || {
+            ...ad,
+            enabled: !ad.enabled,
+          };
+          await saveCloudAd(updated, false).catch(() => {});
+        }
         showToast(!ad.enabled ? 'تم إظهار الإعلان.' : 'تم إخفاء الإعلان.');
       } else {
         showToast(data.message || 'تعذر تغيير حالة الإعلان.');
@@ -275,6 +309,14 @@ export default function AdminAdsTab({
         return;
       }
       applyResponseConfig(data);
+      if (cloudUser) {
+        await saveCloudAdsMeta(Boolean(data.masterEnabled), Number(data.rotateSeconds ?? 8)).catch(
+          () => {}
+        );
+        const adsList = Array.isArray(data.ads) ? (data.ads as AdItem[]) : [];
+        const saved = draft.id ? adsList.find((x) => x.id === draft.id) : adsList[0];
+        if (saved) await saveCloudAd(saved, !draft.id).catch(() => {});
+      }
       setDraft(null);
       showToast(draft.id ? 'تم حفظ تعديلات الإعلان ونشرها مباشرة.' : 'تم إضافة الإعلان الجديد.');
     } finally {
@@ -293,6 +335,11 @@ export default function AdminAdsTab({
       const data = await res.json();
       if (res.ok && data.ok) {
         applyResponseConfig(data);
+        if (cloudUser && Array.isArray(data.ads)) {
+          for (const adItem of data.ads as AdItem[]) {
+            await saveCloudAd(adItem, false).catch(() => {});
+          }
+        }
         showToast('تم نسخ الإعلان (بحالة مخفي لتعدله قبل النشر).');
       } else {
         showToast(data.message || 'تعذر نسخ الإعلان.');
@@ -313,6 +360,10 @@ export default function AdminAdsTab({
       const data = await res.json();
       if (res.ok && data.ok) {
         applyResponseConfig(data);
+        if (cloudUser && Array.isArray(data.ads)) {
+          const found = (data.ads as AdItem[]).find((x) => x.id === id);
+          if (found) await saveCloudAd(found, false).catch(() => {});
+        }
         showToast('تم تصفير عدّاد المشاهدات والنقرات.');
       }
     } finally {
@@ -331,6 +382,9 @@ export default function AdminAdsTab({
       const data = await res.json();
       if (res.ok && data.ok) {
         applyResponseConfig(data);
+        if (cloudUser) {
+          await deleteCloudAd(id).catch(() => {});
+        }
         setConfirmDeleteId(null);
         showToast('تم حذف المساحة الإعلانية.');
       }

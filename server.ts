@@ -940,15 +940,23 @@ async function startServer(): Promise<void> {
       res.status(403).json({ ok: false, message: 'قائمة الانتظار مغلقة حالياً.' });
       return;
     }
-    const contact = sanitizePlainText(req.body?.contact, 120);
+    const contact = sanitizePlainText(req.body?.contact, 120).toLowerCase();
     const note = sanitizePlainText(req.body?.note, 160);
+    if (!isValidEmail(contact)) {
+      res.status(400).json({
+        ok: false,
+        message: 'يرجى إدخال بريد إلكتروني صحيح (مثل: name@gmail.com) لنتمكن من مراسلتك لحظة الافتتاح.',
+      });
+      return;
+    }
     const result = addLaunchWaitlistEntry(contact, note);
     if (!result.ok) {
       res.status(400).json(result);
       return;
     }
     let emailSent = false;
-    if (isValidEmail(contact) && getEmailStatus().configured) {
+    let emailError = '';
+    if (getEmailStatus().configured) {
       const targetStr = (() => {
         try {
           return new Intl.DateTimeFormat('ar-IQ', {
@@ -977,8 +985,14 @@ async function startServer(): Promise<void> {
         ctaUrl: cfg.ctaUrl || undefined,
       });
       emailSent = sent.ok;
+      if (!sent.ok && sent.error) emailError = sent.error;
     }
-    res.json({ ok: true, waitlistCount: listLaunchWaitlist().length, emailSent });
+    res.json({
+      ok: true,
+      waitlistCount: listLaunchWaitlist().length,
+      emailSent,
+      ...(emailError ? { emailError } : {}),
+    });
   });
 
   app.get('/api/updates', (_req, res) => {
@@ -1984,6 +1998,36 @@ async function startServer(): Promise<void> {
     res.json({ ok: true, config, waitlist: listLaunchWaitlist(), emailStatus: getEmailStatus() });
   });
 
+  app.post('/api/admin/launch/test-email', requirePerm('launch'), async (req, res) => {
+    const emailStatus = getEmailStatus();
+    if (!emailStatus.configured) {
+      res.status(503).json({
+        ok: false,
+        message: 'خدمة البريد غير مفعّلة بعد. أضف RESEND_API_KEY و EMAIL_FROM في إعدادات الخادم (Hostless).',
+      });
+      return;
+    }
+    const to = sanitizePlainText(req.body?.to, 160).toLowerCase();
+    if (!isValidEmail(to)) {
+      res.status(400).json({ ok: false, message: 'أدخل بريداً إلكترونياً صالحاً لاختبار الإرسال.' });
+      return;
+    }
+    const result = await sendEmail({
+      to,
+      subject: 'رسالة اختبار من لوحة تحكم فضفض',
+      title: 'نجح الربط مع Resend!',
+      bodyLines: [
+        'هذه رسالة تجريبية تؤكد أن إرسال البريد الإلكتروني الحقيقي يعمل بشكل سليم.',
+        `المرسل الحالي: ${emailStatus.from}`,
+      ],
+    });
+    if (!result.ok) {
+      res.status(502).json({ ok: false, message: result.error || 'فشل إرسال الرسالة التجريبية.' });
+      return;
+    }
+    res.json({ ok: true, id: result.id, to, from: emailStatus.from });
+  });
+
   app.post('/api/admin/launch/notify-email', requirePerm('launch'), async (req, res) => {
     const emailStatus = getEmailStatus();
     if (!emailStatus.configured) {
@@ -1993,9 +2037,25 @@ async function startServer(): Promise<void> {
       });
       return;
     }
-    const recipients = listLaunchWaitlist().filter((w) => isValidEmail(w.contact));
+    const uniqueRecipients = new Set<string>();
+    for (const w of listLaunchWaitlist()) {
+      const e = w.contact.trim().toLowerCase();
+      if (isValidEmail(e)) uniqueRecipients.add(e);
+    }
+    if (Array.isArray(req.body?.emails)) {
+      for (const raw of req.body.emails) {
+        if (typeof raw === 'string') {
+          const e = raw.trim().toLowerCase();
+          if (isValidEmail(e)) uniqueRecipients.add(e);
+        }
+      }
+    }
+    const recipients = Array.from(uniqueRecipients);
     if (recipients.length === 0) {
-      res.status(400).json({ ok: false, message: 'لا توجد عناوين بريد إلكتروني صحيحة في قائمة الانتظار.' });
+      res.status(400).json({
+        ok: false,
+        message: 'لا توجد عناوين بريد إلكتروني صحيحة (مثل name@gmail.com) في قائمة الانتظار. الأسماء فقط لا يمكن مراسلتها عبر Resend.',
+      });
       return;
     }
     const subject =
@@ -2008,9 +2068,10 @@ async function startServer(): Promise<void> {
 
     let sent = 0;
     let failed = 0;
-    for (const r of recipients.slice(0, 100)) {
+    let lastError = '';
+    for (const email of recipients.slice(0, 100)) {
       const result = await sendEmail({
-        to: r.contact,
+        to: email,
         subject,
         title: subject,
         bodyLines: message.split('\n').filter(Boolean),
@@ -2018,9 +2079,18 @@ async function startServer(): Promise<void> {
         ctaUrl: appUrl || undefined,
       });
       if (result.ok) sent += 1;
-      else failed += 1;
+      else {
+        failed += 1;
+        if (result.error) lastError = result.error;
+      }
     }
-    res.json({ ok: true, sent, failed, total: recipients.length });
+    res.json({
+      ok: true,
+      sent,
+      failed,
+      total: Math.min(recipients.length, 100),
+      ...(lastError ? { lastError } : {}),
+    });
   });
 
   app.delete('/api/admin/launch/waitlist/:id', requirePerm('launch'), (req, res) => {

@@ -36,6 +36,13 @@ import {
   upsertFriend,
 } from './lib/storage';
 import { Megaphone, X } from 'lucide-react';
+import {
+  fetchCloudAdsConfig,
+  fetchCloudLaunchConfig,
+  fetchCloudSiteSettings,
+  fetchCloudUpdates,
+  toPublicAnnouncement,
+} from './lib/cloudStore';
 import type {
   BlockedUserItem,
   ChatRole,
@@ -313,6 +320,22 @@ export default function App() {
 
   const refreshAdsHttp = useCallback(async () => {
     try {
+      const cloudAds = await fetchCloudAdsConfig(false).catch(() => null);
+      if (cloudAds) {
+        const now = Date.now();
+        const activeAds = cloudAds.ads.filter(
+          (a) =>
+            a.enabled &&
+            (!a.startsAt || now >= a.startsAt) &&
+            (!a.endsAt || now <= a.endsAt)
+        );
+        setAdsData({
+          masterEnabled: cloudAds.masterEnabled,
+          rotateSeconds: cloudAds.rotateSeconds,
+          ads: activeAds,
+        });
+        return;
+      }
       const res = await fetch('/api/ads', { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
@@ -326,17 +349,52 @@ export default function App() {
     } catch {}
   }, []);
 
+  const refreshCloudSettingsHttp = useCallback(async () => {
+    try {
+      const cloudSettings = await fetchCloudSiteSettings().catch(() => null);
+      if (!cloudSettings) return;
+      const ann = toPublicAnnouncement(cloudSettings);
+      if (ann) setAnnouncement(ann);
+      else setAnnouncement(null);
+      setGeoAccess((prev) =>
+        prev
+          ? {
+              ...prev,
+              maintenanceMode: cloudSettings.maintenanceMode,
+              maintenanceMessage: cloudSettings.maintenanceMessage || prev.maintenanceMessage,
+              maintenanceEta: cloudSettings.maintenanceEta || prev.maintenanceEta,
+            }
+          : prev
+      );
+    } catch {}
+  }, []);
+
   const refreshLaunchHttp = useCallback(async () => {
     try {
+      const [cloudLaunch, cloudUpdates] = await Promise.all([
+        fetchCloudLaunchConfig().catch(() => null),
+        fetchCloudUpdates(false).catch(() => []),
+      ]);
+      if (cloudLaunch) {
+        const isZeroAutoOpen = cloudLaunch.autoOpenOnZero && Date.now() >= cloudLaunch.targetAt;
+        setLaunchConfig({
+          ...cloudLaunch,
+          enabled: cloudLaunch.enabled && !isZeroAutoOpen,
+          waitlistCount: 0,
+        });
+      }
+      if (cloudUpdates.length > 0) {
+        setUpdatesCount(cloudUpdates.length);
+      }
       const [lRes, uRes] = await Promise.all([
         fetch('/api/launch', { cache: 'no-store' }),
         fetch('/api/updates', { cache: 'no-store' }),
       ]);
-      if (lRes.ok) {
+      if (!cloudLaunch && lRes.ok) {
         const lData = await lRes.json();
         if (lData && lData.ok && lData.launch) setLaunchConfig(lData.launch);
       }
-      if (uRes.ok) {
+      if (cloudUpdates.length === 0 && uRes.ok) {
         const uData = await uRes.json();
         if (uData && uData.ok && Array.isArray(uData.updates)) {
           setUpdatesCount(uData.updates.length);
@@ -351,10 +409,11 @@ export default function App() {
     syncProfileHttp();
     refreshAdsHttp();
     refreshLaunchHttp();
+    refreshCloudSettingsHttp();
     if (window.location.pathname === '/admin') {
       window.history.replaceState(null, '', '/');
     }
-  }, [refreshAdsHttp, refreshLaunchHttp, syncProfileHttp]);
+  }, [refreshAdsHttp, refreshCloudSettingsHttp, refreshLaunchHttp, syncProfileHttp]);
 
   const checkAccess = useCallback(async (isRetry = false, overrideToken?: string) => {
     if (isRetry) setRetryingGeo(true);
@@ -392,8 +451,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    checkAccess(false);
-  }, [checkAccess]);
+    checkAccess(false).then(() => {
+      void refreshAdsHttp();
+      void refreshCloudSettingsHttp();
+    });
+    void refreshLaunchHttp();
+  }, [checkAccess, refreshAdsHttp, refreshCloudSettingsHttp, refreshLaunchHttp]);
 
   useEffect(() => {
     if (geoAccess?.allowed) {

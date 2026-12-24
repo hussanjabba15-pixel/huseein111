@@ -24,6 +24,7 @@ import {
   getStoredUserToken,
   saveUserToken,
 } from '../lib/storage';
+import { createCloudVent, fetchCloudVents } from '../lib/cloudStore';
 import { downloadVentStoryCard } from '../lib/storyCard';
 import type {
   ChatRole,
@@ -212,14 +213,22 @@ export default function LandingPage({
     if (!ventWallEnabled) return;
     setLoadingVents(true);
     try {
-      const res = await fetch('/api/vents', {
-        cache: 'no-store',
-        headers: buildApiHeaders(),
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data.ok && Array.isArray(data.vents)) {
-        setVents(data.vents);
+      const [res, cloudVents] = await Promise.all([
+        fetch('/api/vents', {
+          cache: 'no-store',
+          headers: buildApiHeaders(),
+        }).catch(() => null),
+        fetchCloudVents().catch(() => []),
+      ]);
+      if (res?.ok) {
+        const data = await res.json();
+        if (data.ok && Array.isArray(data.vents) && data.vents.length > 0) {
+          setVents(data.vents);
+          return;
+        }
+      }
+      if (cloudVents.length > 0) {
+        setVents(cloudVents);
       }
     } catch {
       // Quiet fallback
@@ -270,6 +279,13 @@ export default function LandingPage({
       if (typeof data.userToken === 'string') saveUserToken(data.userToken);
       if (data.vent) {
         setVents((prev) => [data.vent, ...prev]);
+        void createCloudVent({
+          id: data.vent.id,
+          authorShortCode: data.vent.authorShortCode || '',
+          mood: data.vent.mood || ventMood,
+          text: data.vent.text || clean,
+          hearts: 0,
+        }).catch(() => {});
       }
       setVentText('');
       setVentFeedback({ type: 'ok', text: 'وصلت فضفضتك على الحائط بهدوء وبدون كشف هويتك.' });

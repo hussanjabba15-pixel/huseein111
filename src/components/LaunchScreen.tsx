@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { LaunchPublicConfig, ThemeMode } from '../types';
+import { submitCloudWaitlist } from '../lib/cloudStore';
 
 function safeHttpUrl(raw?: string): string {
   if (!raw) return '';
@@ -106,23 +107,39 @@ export default function LaunchScreen({
   const handleJoinWaitlist = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting || !contact.trim()) return;
+    const cleanContact = contact.trim().toLowerCase();
+    const cleanNote = note.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanContact)) {
+      setFeedback({
+        ok: false,
+        text: 'يرجى إدخال بريد إلكتروني صحيح (مثل: name@gmail.com) لنتمكن من إرسال تنبيه الافتتاح لك.',
+      });
+      return;
+    }
     setSubmitting(true);
     setFeedback(null);
     try {
       const res = await fetch('/api/launch/waitlist', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contact: contact.trim(), note: note.trim() }),
+        body: JSON.stringify({ contact: cleanContact, note: cleanNote }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
         setFeedback({ ok: false, text: data.message || 'تعذر التسجيل حالياً.' });
         return;
       }
+      // Persist permanently to Cloud Firestore (best effort so email flow still succeeds)
+      void submitCloudWaitlist(cleanContact, cleanNote).catch(() => {});
       setWaitlistCount(typeof data.waitlistCount === 'number' ? data.waitlistCount : waitlistCount + 1);
       setContact('');
       setNote('');
-      setFeedback({ ok: true, text: 'تم تسجيلك بنجاح! ستصلك البشرى لحظة الافتتاح.' });
+      setFeedback({
+        ok: true,
+        text: data.emailSent
+          ? 'تم تسجيل بريدك وإرسال رسالة تأكيد حقيقية إلى صندوق الوارد!'
+          : 'تم حفظ بريدك الإلكتروني بنجاح! ستصلك رسالة الافتتاح فور إطلاقه.',
+      });
     } catch {
       setFeedback({ ok: false, text: 'تعذر الاتصال بالخادم.' });
     } finally {
@@ -316,7 +333,7 @@ export default function LaunchScreen({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-[#0f172a] dark:text-[#f8fafc]">
                   <Bell className="w-4 h-4 text-[#4353e5] dark:text-[#818cf8]" />
-                  <span>سجّل لتصلك إشارة الافتتاح أولاً</span>
+                  <span>سجّل بريدك الإلكتروني لتصلك رسالة الافتتاح</span>
                 </div>
                 {waitlistCount > 0 && (
                   <span className="px-2 py-0.5 rounded-md bg-[#4353e5]/10 text-[#3340b8] dark:text-[#a5b4fc] text-[11px] font-mono font-bold">
@@ -326,12 +343,17 @@ export default function LaunchScreen({
               </div>
               <div className="flex flex-col sm:flex-row gap-2">
                 <input
-                  type="text"
+                  type="email"
+                  dir="ltr"
+                  inputMode="email"
+                  autoComplete="email"
+                  required
                   maxLength={120}
                   value={contact}
                   onChange={(e) => setContact(e.target.value)}
-                  placeholder="اسمك أو حسابك أو بريدك للتنبيه"
-                  className="flex-1 h-10 px-3.5 rounded-xl bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] text-xs sm:text-sm focus:outline-none focus:border-[#4353e5]"
+                  placeholder="name@gmail.com"
+                  aria-label="البريد الإلكتروني"
+                  className="flex-1 h-10 px-3.5 rounded-xl bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] text-xs sm:text-sm font-mono focus:outline-none focus:border-[#4353e5]"
                 />
                 <button
                   type="submit"
@@ -346,7 +368,7 @@ export default function LaunchScreen({
                 maxLength={160}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="ملاحظة أو أمنية للنسخة الجديدة (اختياري)"
+                placeholder="اسمك أو ملاحظة للنسخة الجديدة (اختياري)"
                 className="w-full h-9 px-3.5 rounded-xl bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] text-xs focus:outline-none focus:border-[#4353e5]"
               />
               {feedback && (

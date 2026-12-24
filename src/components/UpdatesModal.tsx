@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pin, RefreshCw, ShieldCheck, Sparkles, Wrench, X, Zap } from 'lucide-react';
 import type { UpdateCategory, UpdateItem } from '../types';
+import { fetchCloudUpdates } from '../lib/cloudStore';
 
 const CATEGORY_META: Record<
   UpdateCategory,
@@ -39,14 +40,27 @@ export default function UpdatesModal({ onClose }: { onClose: () => void }) {
 
   const fetchUpdates = () => {
     setLoading(true);
-    fetch('/api/updates', { cache: 'no-store' })
-      .then((r) => r.json())
+    fetchCloudUpdates(false)
+      .then((cloudItems) => {
+        if (cloudItems.length > 0) {
+          setUpdates(cloudItems);
+          return null;
+        }
+        return fetch('/api/updates', { cache: 'no-store' }).then((r) => r.json());
+      })
       .then((d) => {
         if (d && d.ok && Array.isArray(d.updates)) {
           setUpdates(d.updates);
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        fetch('/api/updates', { cache: 'no-store' })
+          .then((r) => r.json())
+          .then((d) => {
+            if (d && d.ok && Array.isArray(d.updates)) setUpdates(d.updates);
+          })
+          .catch(() => {});
+      })
       .finally(() => setLoading(false));
   };
 

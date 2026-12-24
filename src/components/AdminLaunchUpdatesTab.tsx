@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Check,
+  Cloud,
   Copy,
   Cpu,
   Eye,
   EyeOff,
+  LogOut,
   Mail,
   Pencil,
   Pin,
@@ -20,6 +22,23 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import type { User } from 'firebase/auth';
+import {
+  isFirebaseEnabled,
+  signInCloudAdmin,
+  signOutCloudAdmin,
+  subscribeCloudAuth,
+} from '../lib/firebase';
+import {
+  deleteCloudUpdate,
+  deleteCloudWaitlistEntry,
+  fetchCloudLaunchConfig,
+  fetchCloudUpdates,
+  fetchCloudWaitlist,
+  saveCloudLaunchConfig,
+  saveCloudUpdate,
+  syncAllToCloud,
+} from '../lib/cloudStore';
 import type {
   AiProviderStatus,
   LaunchConfig,
@@ -41,12 +60,143 @@ function fromDatetimeLocal(val: string): number | null {
   return Number.isFinite(ms) && ms > 0 ? ms : null;
 }
 
+const VALID_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+function isValidEmailStr(raw: string): boolean {
+  const v = raw.trim().toLowerCase();
+  return v.length >= 5 && v.length <= 160 && VALID_EMAIL_RE.test(v);
+}
+
 const UPDATE_CATEGORIES: Array<{ id: UpdateCategory; label: string; icon: typeof Sparkles; cls: string }> = [
   { id: 'feature', label: 'ميزة جديدة', icon: Sparkles, cls: 'bg-[#4353e5]/12 text-[#3340b8] dark:text-[#a5b4fc] border-[#4353e5]/30' },
   { id: 'improvement', label: 'تحسين', icon: Zap, cls: 'bg-[#0f8b76]/12 text-[#0b6959] dark:text-[#5eead4] border-[#0f8b76]/30' },
   { id: 'security', label: 'أمان وحماية', icon: ShieldCheck, cls: 'bg-amber-500/12 text-amber-800 dark:text-amber-300 border-amber-500/35' },
   { id: 'fix', label: 'إصلاح', icon: Wrench, cls: 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/35' },
 ];
+
+export function CloudSyncCard({
+  adminToken,
+  onSynced,
+  onFullSyncDone,
+  showToast,
+}: {
+  adminToken?: string;
+  onSynced?: (user: User | null) => void;
+  onFullSyncDone?: () => void;
+  showToast: (msg: string) => void;
+}) {
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [syncingAll, setSyncingAll] = useState(false);
+
+  useEffect(() => {
+    return subscribeCloudAuth((u) => {
+      setCloudUser(u);
+      onSynced?.(u);
+    });
+  }, [onSynced]);
+
+  if (!isFirebaseEnabled) return null;
+
+  const handleSignIn = async () => {
+    setBusy(true);
+    try {
+      const u = await signInCloudAdmin();
+      if (u) showToast(`تم ربط السحابة الدائمة بحساب ${u.email}`);
+    } catch {
+      showToast('تعذر تسجيل الدخول إلى Google. جرّب مرة أخرى.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    await signOutCloudAdmin();
+    showToast('تم فصل جلسة السحابة.');
+  };
+
+  const handleSyncAll = async () => {
+    if (!adminToken || syncingAll) return;
+    setSyncingAll(true);
+    try {
+      const summary = await syncAllToCloud(adminToken);
+      const parts = [
+        summary.launch ? 'الافتتاح' : null,
+        summary.settings ? 'الصيانة والشريط' : null,
+        summary.security ? 'الأمان' : null,
+        summary.updates > 0 ? `التحديثات (${summary.updates})` : null,
+        summary.ads > 0 ? `الإعلانات (${summary.ads})` : null,
+        summary.waitlist > 0 ? `الانتظار (${summary.waitlist})` : null,
+        summary.invites > 0 ? `الأكواد (${summary.invites})` : null,
+        summary.blockedIps > 0 ? `IP (${summary.blockedIps})` : null,
+        summary.reports > 0 ? `البلاغات (${summary.reports})` : null,
+        summary.vents > 0 ? `الفضفضة (${summary.vents})` : null,
+      ].filter(Boolean);
+      showToast(
+        parts.length > 0
+          ? `تمت مزامنة السحابة بنجاح: ${parts.join('، ')}.`
+          : 'تمت المزامنة — السحابة محدثة بالكامل.'
+      );
+      onFullSyncDone?.();
+    } catch {
+      showToast('تعذرت المزامنة الكاملة. تأكد من تسجيل الدخول بحساب المالك على Google.');
+    } finally {
+      setSyncingAll(false);
+    }
+  };
+
+  return (
+    <div className="rounded-2xl border border-emerald-400/40 bg-emerald-50/60 dark:bg-emerald-950/25 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+      <div className="flex items-start gap-2.5">
+        <Cloud className="w-5 h-5 text-emerald-700 dark:text-emerald-300 shrink-0 mt-0.5" />
+        <div className="space-y-0.5">
+          <p className="font-extrabold text-emerald-950 dark:text-emerald-100">
+            {cloudUser
+              ? `قاعدة البيانات السحابية متصلة (${cloudUser.email})`
+              : 'اربط قاعدة البيانات الدائمة (Firebase Firestore)'}
+          </p>
+          <p className="text-[11px] text-emerald-800/85 dark:text-emerald-200/80">
+            {cloudUser
+              ? 'كل الإعدادات، الإعلانات، الافتتاح، التحديثات، الأكواد، البلاغات، والفضفضة تنحفظ سحابياً ولا تتغير عند تحديث الكود.'
+              : 'سجّل بحساب المالك على Google حتى تنحفظ كل البيانات سحابياً وتبقى ثابتة بعد أي تحديث على GitHub أو Hostless.'}
+          </p>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {cloudUser && adminToken && (
+          <button
+            type="button"
+            disabled={syncingAll}
+            onClick={handleSyncAll}
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncingAll ? 'animate-spin' : ''}`} />
+            <span>{syncingAll ? 'جاري المزامنة...' : 'مزامنة كل البيانات للسحابة الآن'}</span>
+          </button>
+        )}
+        {cloudUser ? (
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-emerald-500/40 bg-white dark:bg-[#0a0f1d] text-emerald-800 dark:text-emerald-200 font-bold cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>فصل</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleSignIn}
+            className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer disabled:opacity-50"
+          >
+            <Cloud className="w-3.5 h-3.5" />
+            <span>{busy ? 'جاري الربط...' : 'ربط بحساب Google'}</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export function AiProviderStatusCard({
   adminToken,
@@ -154,10 +304,14 @@ export function AdminLaunchTab({
 }) {
   const [config, setConfig] = useState<LaunchConfig | null>(null);
   const [waitlist, setWaitlist] = useState<LaunchWaitlistEntry[]>([]);
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
   const [emailStatus, setEmailStatus] = useState<{ configured: boolean; from: string } | null>(null);
   const [emailSubject, setEmailSubject] = useState('تم افتتاح فضفض رسمياً! أهلاً بك');
   const [emailMessage, setEmailMessage] = useState('لحظة الانتظار انتهت — موقع فضفض مفتوح الآن للجميع.');
   const [sendingEmails, setSendingEmails] = useState(false);
+  const [testEmailTo, setTestEmailTo] = useState('');
+  const [testingEmail, setTestingEmail] = useState(false);
+  const [emailFeedback, setEmailFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -194,25 +348,40 @@ export function AdminLaunchTab({
   const loadLaunch = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/admin/launch', {
-        cache: 'no-store',
-        headers: { Authorization: `Bearer ${adminToken}` },
-      });
+      const [res, cloudCfg] = await Promise.all([
+        fetch('/api/admin/launch', {
+          cache: 'no-store',
+          headers: { Authorization: `Bearer ${adminToken}` },
+        }),
+        fetchCloudLaunchConfig().catch(() => null),
+      ]);
       const data = await res.json();
-      if (res.ok && data.ok && data.config) {
+      if (cloudCfg) {
+        hydrate(cloudCfg);
+      } else if (res.ok && data.ok && data.config) {
         hydrate(data.config);
-        setWaitlist(Array.isArray(data.waitlist) ? data.waitlist : []);
-        if (data.emailStatus) {
-          setEmailStatus({
-            configured: Boolean(data.emailStatus.configured),
-            from: String(data.emailStatus.from || ''),
-          });
+      }
+      if (data.emailStatus) {
+        setEmailStatus({
+          configured: Boolean(data.emailStatus.configured),
+          from: String(data.emailStatus.from || ''),
+        });
+      }
+      const serverWl: LaunchWaitlistEntry[] = Array.isArray(data.waitlist) ? data.waitlist : [];
+      if (cloudUser) {
+        const cloudWl = await fetchCloudWaitlist().catch(() => []);
+        const merged = new Map<string, LaunchWaitlistEntry>();
+        for (const w of [...cloudWl, ...serverWl]) {
+          merged.set(w.contact.toLowerCase(), w);
         }
+        setWaitlist(Array.from(merged.values()).sort((a, b) => b.createdAt - a.createdAt));
+      } else {
+        setWaitlist(serverWl);
       }
     } finally {
       setLoading(false);
     }
-  }, [adminToken]);
+  }, [adminToken, cloudUser]);
 
   useEffect(() => {
     loadLaunch();
@@ -232,9 +401,16 @@ export function AdminLaunchTab({
         showToast(data.message || 'تعذر حفظ إعدادات صفحة الافتتاح.');
         return;
       }
-      if (data.config) hydrate(data.config);
-      if (Array.isArray(data.waitlist)) setWaitlist(data.waitlist);
-      showToast(toastOk);
+      if (data.config) {
+        hydrate(data.config);
+        if (cloudUser) {
+          await saveCloudLaunchConfig(data.config).catch(() => {
+            showToast('حُفظ محلياً لكن تعذر الحفظ في السحابة — تأكد من تسجيلك بحساب المالك.');
+          });
+        }
+      }
+      if (Array.isArray(data.waitlist) && !cloudUser) setWaitlist(data.waitlist);
+      showToast(cloudUser ? `${toastOk} (وحُفظ في السحابة الدائمة)` : toastOk);
     } finally {
       setBusy(false);
     }
@@ -261,10 +437,58 @@ export function AdminLaunchTab({
     );
   };
 
+  const validWaitlistEmails = Array.from(
+    new Set(
+      waitlist
+        .map((w) => w.contact.trim().toLowerCase())
+        .filter((e) => isValidEmailStr(e))
+    )
+  );
+
+  const handleTestEmail = async () => {
+    if (testingEmail) return;
+    const target = testEmailTo.trim().toLowerCase();
+    if (!isValidEmailStr(target)) {
+      setEmailFeedback({ ok: false, text: 'أدخل بريداً إلكترونياً صالحاً مثل name@gmail.com.' });
+      return;
+    }
+    setTestingEmail(true);
+    setEmailFeedback(null);
+    try {
+      const res = await fetch('/api/admin/launch/test-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ to: target }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        const msg = data.message || 'فشل إرسال الرسالة التجريبية.';
+        setEmailFeedback({ ok: false, text: msg });
+        showToast(msg);
+        return;
+      }
+      const msg = `تم إرسال رسالة الاختبار إلى ${data.to} عبر Resend بنجاح!`;
+      setEmailFeedback({ ok: true, text: msg });
+      showToast(msg);
+    } catch {
+      setEmailFeedback({ ok: false, text: 'تعذر الاتصال بالخادم لاختبار الإرسال.' });
+    } finally {
+      setTestingEmail(false);
+    }
+  };
+
   const handleSendLaunchEmails = async (e: React.FormEvent) => {
     e.preventDefault();
     if (sendingEmails) return;
+    if (validWaitlistEmails.length === 0) {
+      setEmailFeedback({
+        ok: false,
+        text: 'لا توجد عناوين بريد إلكتروني صالحة في القائمة لإرسالها عبر Resend.',
+      });
+      return;
+    }
     setSendingEmails(true);
+    setEmailFeedback(null);
     try {
       const res = await fetch('/api/admin/launch/notify-email', {
         method: 'POST',
@@ -273,14 +497,23 @@ export function AdminLaunchTab({
           subject: emailSubject.trim(),
           message: emailMessage.trim(),
           url: ctaUrl.trim() || window.location.origin,
+          emails: validWaitlistEmails,
         }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        showToast(data.message || 'تعذر إرسال رسائل البريد.');
+        const msg = data.message || 'تعذر إرسال رسائل البريد.';
+        setEmailFeedback({ ok: false, text: msg });
+        showToast(msg);
         return;
       }
-      showToast(`تم إرسال ${data.sent} إيميل حقيقي بنجاح${data.failed ? ` (فشل ${data.failed})` : ''}.`);
+      const msg = `تم إرسال ${data.sent} من أصل ${data.total} إيميل حقيقي بنجاح${
+        data.failed ? ` (فشل ${data.failed}${data.lastError ? `: ${data.lastError}` : ''})` : ''
+      }.`;
+      setEmailFeedback({ ok: data.sent > 0 && data.failed === 0, text: msg });
+      showToast(msg);
+    } catch {
+      setEmailFeedback({ ok: false, text: 'تعذر الاتصال بالخادم أثناء الإرسال.' });
     } finally {
       setSendingEmails(false);
     }
@@ -301,8 +534,11 @@ export function AdminLaunchTab({
         headers: { Authorization: `Bearer ${adminToken}` },
       });
       const data = await res.json();
+      if (cloudUser) {
+        await deleteCloudWaitlistEntry(id).catch(() => {});
+      }
       if (res.ok && data.ok) {
-        setWaitlist(Array.isArray(data.waitlist) ? data.waitlist : []);
+        setWaitlist((prev) => prev.filter((x) => x.id !== id));
         showToast('تم حذف المسجل من قائمة الانتظار.');
       }
     } finally {
@@ -341,6 +577,8 @@ export function AdminLaunchTab({
 
   return (
     <div className="space-y-5">
+      <CloudSyncCard onSynced={setCloudUser} showToast={showToast} />
+
       {/* Master Switch Bar */}
       <div
         className={`rounded-2xl border p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 ${
@@ -578,7 +816,7 @@ export function AdminLaunchTab({
           <div className="flex items-center gap-2">
             <Users className="w-4 h-4 text-[#0f8b76] dark:text-[#2dd4bf]" />
             <h4 className="text-sm font-extrabold">
-              قائمة المهتمين بالافتتاح ({waitlist.length})
+              قائمة المهتمين بالافتتاح ({waitlist.length}) — بريد صالح للإرسال: {validWaitlistEmails.length}
             </h4>
           </div>
           {waitlist.length > 0 && (
@@ -624,33 +862,47 @@ export function AdminLaunchTab({
 
         {waitlist.length === 0 ? (
           <p className="text-[#64748b] dark:text-[#9aa7c2] py-4 text-center">
-            لا يوجد مسجلون بعد. عندما يفعّل الزوار نموذج «ذكّرني عند الافتتاح» سيظهرون هنا.
+            لا يوجد مسجلون بعد. عندما يكتب الزوار بريدهم الإلكتروني في صفحة الافتتاح سيظهرون هنا.
           </p>
         ) : (
           <div className="divide-y divide-[#dde3ee] dark:divide-[#1e2a42] max-h-60 overflow-y-auto">
-            {waitlist.map((w) => (
-              <div key={w.id} className="py-2.5 flex items-center justify-between gap-3">
-                <div className="min-w-0 space-y-0.5">
-                  <p className="font-mono font-bold truncate" dir="ltr">
-                    {w.contact}
-                  </p>
-                  {w.note && (
-                    <p className="text-[11px] text-[#64748b] dark:text-[#9aa7c2] truncate">
-                      {w.note}
-                    </p>
-                  )}
+            {waitlist.map((w) => {
+              const valid = isValidEmailStr(w.contact);
+              return (
+                <div key={w.id} className="py-2.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-mono font-bold truncate" dir="ltr">
+                        {w.contact}
+                      </p>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                          valid
+                            ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                            : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                        }`}
+                      >
+                        {valid ? 'بريد صالح' : 'اسم/ليس بريداً'}
+                      </span>
+                    </div>
+                    {w.note && (
+                      <p className="text-[11px] text-[#64748b] dark:text-[#9aa7c2] truncate">
+                        {w.note}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleDeleteWaitlistEntry(w.id)}
+                    aria-label="حذف المسجل"
+                    className="p-1.5 rounded-lg border border-red-300/50 text-red-600 dark:text-red-400 cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => handleDeleteWaitlistEntry(w.id)}
-                  aria-label="حذف المسجل"
-                  className="p-1.5 rounded-lg border border-red-300/50 text-red-600 dark:text-red-400 cursor-pointer shrink-0"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -663,7 +915,7 @@ export function AdminLaunchTab({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Mail className="w-4 h-4 text-[#4353e5] dark:text-[#818cf8]" />
-            <h4 className="text-sm font-extrabold">إرسال إيميل حقيقي لقائمة الانتظار</h4>
+            <h4 className="text-sm font-extrabold">إرسال إيميل حقيقي لقائمة الانتظار (Resend)</h4>
           </div>
           <span
             className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
@@ -672,14 +924,38 @@ export function AdminLaunchTab({
                 : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
             }`}
           >
-            {emailStatus?.configured ? 'خدمة البريد متصلة (Resend)' : 'بانتظار RESEND_API_KEY على الخادم'}
+            {emailStatus?.configured
+              ? `متصل (${emailStatus.from || 'Resend'})`
+              : 'بانتظار RESEND_API_KEY على الخادم'}
           </span>
         </div>
         <p className="text-[11px] text-[#64748b] dark:text-[#9aa7c2] leading-relaxed">
-          لإرسال رسائل بريد حقيقية تلقائياً عند التسجيل أو عند إعلان الافتتاح، أضف المتغيرات في Hostless (Secrets):{' '}
-          <span className="font-mono" dir="ltr">RESEND_API_KEY</span> و{' '}
-          <span className="font-mono" dir="ltr">EMAIL_FROM</span>.
+          الآن نموذج الافتتاح يطلب <strong>بريداً إلكترونياً حقيقياً</strong> فقط حتى يتمكن Resend من التسليم الفعلي.
+          أضف في Hostless (Secrets): <span className="font-mono" dir="ltr">RESEND_API_KEY</span> و{' '}
+          <span className="font-mono" dir="ltr">EMAIL_FROM</span> (استخدم نطاقك الموثّق في Resend للإرسال لكل الإيميلات؛
+          العنوان الافتراضي <span className="font-mono" dir="ltr">onboarding@resend.dev</span> يرسل لبريد حسابك في Resend فقط).
         </p>
+
+        {/* Quick 1-click test email */}
+        <div className="flex flex-col sm:flex-row gap-2 p-3 rounded-xl border border-[#dde3ee] dark:border-[#1e2a42] bg-[#f5f7fc] dark:bg-[#0a0f1d]">
+          <input
+            type="email"
+            dir="ltr"
+            value={testEmailTo}
+            onChange={(e) => setTestEmailTo(e.target.value)}
+            placeholder="بريدك لاختبار الإرسال (name@gmail.com)"
+            className="flex-1 h-9 px-3 rounded-lg bg-white dark:bg-[#111829] border border-[#dde3ee] dark:border-[#1e2a42] font-mono"
+          />
+          <button
+            type="button"
+            disabled={testingEmail || !emailStatus?.configured || !testEmailTo.trim()}
+            onClick={handleTestEmail}
+            className="h-9 px-4 rounded-lg border border-[#4353e5]/45 text-[#3340b8] dark:text-[#a5b4fc] bg-white dark:bg-[#111829] font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+          >
+            {testingEmail ? 'جاري الاختبار...' : 'اختبار إرسال إيميل'}
+          </button>
+        </div>
+
         <input
           type="text"
           maxLength={120}
@@ -696,13 +972,30 @@ export function AdminLaunchTab({
           placeholder="نص الرسالة..."
           className="w-full px-3 py-2 rounded-lg bg-[#f5f7fc] dark:bg-[#0a0f1d] border border-[#dde3ee] dark:border-[#1e2a42] resize-none"
         />
+
+        {emailFeedback && (
+          <p
+            className={`text-[11px] font-bold ${
+              emailFeedback.ok
+                ? 'text-emerald-700 dark:text-emerald-300'
+                : 'text-red-600 dark:text-red-400'
+            }`}
+          >
+            {emailFeedback.text}
+          </p>
+        )}
+
         <button
           type="submit"
-          disabled={sendingEmails || !emailStatus?.configured || waitlist.length === 0}
+          disabled={sendingEmails || !emailStatus?.configured || validWaitlistEmails.length === 0}
           className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-[#0f8b76] hover:bg-[#0c7462] text-white font-bold cursor-pointer disabled:opacity-50"
         >
           <Send className="w-3.5 h-3.5" />
-          <span>{sendingEmails ? 'جاري الإرسال...' : 'إرسال الإيميل للمسجلين الآن'}</span>
+          <span>
+            {sendingEmails
+              ? 'جاري الإرسال...'
+              : `إرسال الإيميل الآن إلى (${validWaitlistEmails.length}) بريد صالح`}
+          </span>
         </button>
       </form>
 
@@ -746,6 +1039,7 @@ export function AdminUpdatesTab({
   showToast: (msg: string) => void;
 }) {
   const [updates, setUpdates] = useState<UpdateItem[]>([]);
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<UpdateDraft | null>(null);
@@ -755,6 +1049,13 @@ export function AdminUpdatesTab({
   const loadUpdates = useCallback(async () => {
     setLoading(true);
     try {
+      if (cloudUser) {
+        const cloudItems = await fetchCloudUpdates(true).catch(() => []);
+        if (cloudItems.length > 0) {
+          setUpdates(cloudItems);
+          return;
+        }
+      }
       const res = await fetch('/api/admin/updates', {
         cache: 'no-store',
         headers: { Authorization: `Bearer ${adminToken}` },
@@ -766,7 +1067,7 @@ export function AdminUpdatesTab({
     } finally {
       setLoading(false);
     }
-  }, [adminToken]);
+  }, [adminToken, cloudUser]);
 
   useEffect(() => {
     loadUpdates();
@@ -810,6 +1111,11 @@ export function AdminUpdatesTab({
         return;
       }
       if (Array.isArray(data.updates)) setUpdates(data.updates);
+      if (cloudUser && data.update) {
+        await saveCloudUpdate(data.update, !draft.id).catch(() => {
+          showToast('حُفظ محلياً لكن تعذر الحفظ في السحابة.');
+        });
+      }
       setDraft(null);
       showToast(draft.id ? 'تم تعديل التحديث.' : 'تمت إضافة التحديث ونشره مباشرة.');
     } finally {
@@ -829,6 +1135,9 @@ export function AdminUpdatesTab({
       const data = await res.json();
       if (res.ok && data.ok && Array.isArray(data.updates)) {
         setUpdates(data.updates);
+        if (cloudUser && data.update) {
+          await saveCloudUpdate(data.update, false).catch(() => {});
+        }
         showToast('تم تحديث الحالة.');
       }
     } finally {
@@ -847,6 +1156,9 @@ export function AdminUpdatesTab({
       const data = await res.json();
       if (res.ok && data.ok && Array.isArray(data.updates)) {
         setUpdates(data.updates);
+        if (cloudUser) {
+          await deleteCloudUpdate(id).catch(() => {});
+        }
         setConfirmDeleteId(null);
         showToast('تم حذف التحديث.');
       }
@@ -857,6 +1169,8 @@ export function AdminUpdatesTab({
 
   return (
     <div className="space-y-5">
+      <CloudSyncCard onSynced={setCloudUser} showToast={showToast} />
+
       {/* Top Bar */}
       <div className="rounded-2xl border border-[#dde3ee] dark:border-[#1e2a42] bg-white dark:bg-[#111829] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">

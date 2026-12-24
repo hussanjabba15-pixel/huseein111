@@ -1,0 +1,401 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner() {
+      return isVerified() && request.auth.token.email == 'hussanjabba15@gmail.com';
+    }
+
+    function isAdmin() {
+      return isOwner() || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidSafeUrl(url) {
+      return url is string && url.size() <= 300 && (url == '' || url.matches('^https?://.+'));
+    }
+
+    function isValidAdminMember(data) {
+      return data.keys().hasAll(['role', 'createdAt'])
+        && data.keys().hasOnly(['role', 'label', 'createdAt'])
+        && data.role == 'admin'
+        && (!('label' in data) || (data.label is string && data.label.size() <= 60))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLaunchConfig(data) {
+      return data.keys().hasAll([
+          'enabled', 'badgeText', 'title', 'subtitle', 'targetAt', 'startedAt',
+          'autoOpenOnZero', 'waitlistEnabled', 'highlights', 'ctaText', 'ctaUrl', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'enabled', 'badgeText', 'title', 'subtitle', 'targetAt', 'startedAt',
+          'autoOpenOnZero', 'waitlistEnabled', 'highlights', 'ctaText', 'ctaUrl', 'updatedAt'
+        ])
+        && data.enabled is bool
+        && data.badgeText is string && data.badgeText.size() <= 50
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.subtitle is string && data.subtitle.size() <= 320
+        && data.targetAt is number && data.targetAt > 0
+        && data.startedAt is number && data.startedAt > 0
+        && data.autoOpenOnZero is bool
+        && data.waitlistEnabled is bool
+        && data.highlights is list && data.highlights.size() <= 6
+        && (data.highlights.size() == 0 || (data.highlights[0] is string && data.highlights[0].size() <= 120))
+        && data.ctaText is string && data.ctaText.size() <= 50
+        && isValidSafeUrl(data.ctaUrl)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll([
+          'announcementText', 'announcementUpdatedAt', 'maintenanceMode',
+          'maintenanceMessage', 'maintenanceEta', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'announcementText', 'announcementUpdatedAt', 'maintenanceMode',
+          'maintenanceMessage', 'maintenanceEta', 'updatedAt'
+        ])
+        && data.announcementText is string && data.announcementText.size() <= 160
+        && data.announcementUpdatedAt is number && data.announcementUpdatedAt >= 0
+        && data.maintenanceMode is bool
+        && data.maintenanceMessage is string && data.maintenanceMessage.size() <= 220
+        && data.maintenanceEta is string && data.maintenanceEta.size() <= 60
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdsMeta(data) {
+      return data.keys().hasAll(['masterEnabled', 'rotateSeconds', 'updatedAt'])
+        && data.keys().hasOnly(['masterEnabled', 'rotateSeconds', 'updatedAt'])
+        && data.masterEnabled is bool
+        && data.rotateSeconds is number && data.rotateSeconds >= 0 && data.rotateSeconds <= 120
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSecuritySettings(data) {
+      return data.keys().hasAll([
+          'iraqOnlyEnabled', 'blockVpn', 'blockLinks', 'blockPhones',
+          'strictProfanity', 'antiBlackmail', 'antiFlood',
+          'maxStrikesBeforeBan', 'minChatSecondsBeforeSkip',
+          'fastSkipLimit', 'fastSkipCooldownSec', 'secretNameBanMinutes',
+          'ventWallEnabled', 'customBannedWords', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'iraqOnlyEnabled', 'blockVpn', 'blockLinks', 'blockPhones',
+          'strictProfanity', 'antiBlackmail', 'antiFlood',
+          'maxStrikesBeforeBan', 'minChatSecondsBeforeSkip',
+          'fastSkipLimit', 'fastSkipCooldownSec', 'secretNameBanMinutes',
+          'ventWallEnabled', 'customBannedWords', 'updatedAt'
+        ])
+        && data.iraqOnlyEnabled is bool
+        && data.blockVpn is bool
+        && data.blockLinks is bool
+        && data.blockPhones is bool
+        && data.strictProfanity is bool
+        && data.antiBlackmail is bool
+        && data.antiFlood is bool
+        && data.maxStrikesBeforeBan is number && data.maxStrikesBeforeBan >= 1 && data.maxStrikesBeforeBan <= 50
+        && data.minChatSecondsBeforeSkip is number && data.minChatSecondsBeforeSkip >= 0 && data.minChatSecondsBeforeSkip <= 600
+        && data.fastSkipLimit is number && data.fastSkipLimit >= 1 && data.fastSkipLimit <= 50
+        && data.fastSkipCooldownSec is number && data.fastSkipCooldownSec >= 0 && data.fastSkipCooldownSec <= 3600
+        && data.secretNameBanMinutes is number && data.secretNameBanMinutes >= 1 && data.secretNameBanMinutes <= 10080
+        && data.ventWallEnabled is bool
+        && data.customBannedWords is list && data.customBannedWords.size() <= 100
+        && (data.customBannedWords.size() == 0 || (data.customBannedWords[0] is string && data.customBannedWords[0].size() <= 80))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUpdateItem(data) {
+      return data.keys().hasAll([
+          'version', 'title', 'summary', 'details', 'category',
+          'pinned', 'published', 'dateLabel', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'version', 'title', 'summary', 'details', 'category',
+          'pinned', 'published', 'dateLabel', 'createdAt', 'updatedAt'
+        ])
+        && data.version is string && data.version.size() >= 1 && data.version.size() <= 24
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.summary is string && data.summary.size() <= 320
+        && data.details is list && data.details.size() <= 20
+        && (data.details.size() == 0 || (data.details[0] is string && data.details[0].size() <= 220))
+        && data.category in ['feature', 'improvement', 'security', 'fix']
+        && data.pinned is bool
+        && data.published is bool
+        && data.dateLabel is string && data.dateLabel.size() <= 48
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWaitlistEntry(data) {
+      return data.keys().hasAll(['contact', 'note', 'createdAt'])
+        && data.keys().hasOnly(['contact', 'note', 'createdAt'])
+        && data.contact is string && data.contact.size() >= 3 && data.contact.size() <= 120
+        && data.note is string && data.note.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdItem(data) {
+      return data.keys().hasAll([
+          'enabled', 'badgeText', 'title', 'description', 'ctaText', 'ctaUrl',
+          'openInNewTab', 'imageUrl', 'theme', 'style', 'placements',
+          'dismissible', 'priority', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'enabled', 'badgeText', 'title', 'description', 'ctaText', 'ctaUrl',
+          'openInNewTab', 'imageUrl', 'theme', 'style', 'placements',
+          'dismissible', 'priority', 'startsAt', 'endsAt', 'clicks', 'impressions',
+          'createdAt', 'updatedAt'
+        ])
+        && data.enabled is bool
+        && data.badgeText is string && data.badgeText.size() <= 32
+        && data.title is string && data.title.size() <= 120
+        && data.description is string && data.description.size() <= 260
+        && data.ctaText is string && data.ctaText.size() <= 50
+        && isValidSafeUrl(data.ctaUrl)
+        && data.openInNewTab is bool
+        && isValidSafeUrl(data.imageUrl)
+        && data.theme in ['gold', 'indigo', 'teal', 'rose', 'slate', 'violet']
+        && data.style in ['dashed', 'solid', 'gradient']
+        && data.placements is list && data.placements.size() >= 1 && data.placements.size() <= 4
+        && data.placements.hasOnly(['home', 'chatEnded', 'chatTop', 'footer'])
+        && data.dismissible is bool
+        && data.priority is number && data.priority >= 0 && data.priority <= 999
+        && (!('startsAt' in data) || (data.startsAt is number && data.startsAt >= 0))
+        && (!('endsAt' in data) || (data.endsAt is number && data.endsAt >= 0))
+        && (!('clicks' in data) || (data.clicks is number && data.clicks >= 0))
+        && (!('impressions' in data) || (data.impressions is number && data.impressions >= 0))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVentPost(data) {
+      return data.keys().hasAll(['authorShortCode', 'mood', 'text', 'hearts', 'createdAt'])
+        && data.keys().hasOnly(['authorShortCode', 'mood', 'text', 'hearts', 'createdAt'])
+        && data.authorShortCode is string && data.authorShortCode.size() <= 24
+        && data.mood is string && data.mood.size() <= 40
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && data.hearts is number && data.hearts >= 0 && data.hearts <= 1000000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidModerationReport(data) {
+      return data.keys().hasAll([
+          'reporterShortCode', 'reportedShortCode', 'reason', 'details',
+          'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'reporterShortCode', 'reportedShortCode', 'reason', 'details',
+          'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && data.reporterShortCode is string && data.reporterShortCode.size() <= 24
+        && data.reportedShortCode is string && data.reportedShortCode.size() <= 24
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 120
+        && data.details is string && data.details.size() <= 600
+        && data.status in ['pending', 'reviewed_banned', 'reviewed_warned', 'dismissed']
+        && data.adminNote is string && data.adminNote.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBlockedIp(data) {
+      return data.keys().hasAll(['ipMasked', 'reason', 'createdAt'])
+        && data.keys().hasOnly(['ipMasked', 'reason', 'createdAt'])
+        && data.ipMasked is string && data.ipMasked.size() >= 1 && data.ipMasked.size() <= 64
+        && data.reason is string && data.reason.size() <= 200
+        && data.createdAt is timestamp;
+    }
+
+    function isValidInviteCode(data) {
+      return data.keys().hasAll(['note', 'used', 'createdAt', 'usedAt', 'usedIpMasked'])
+        && data.keys().hasOnly(['note', 'used', 'createdAt', 'usedAt', 'usedIpMasked'])
+        && data.note is string && data.note.size() <= 160
+        && data.used is bool
+        && data.createdAt is timestamp
+        && data.usedAt is number && data.usedAt >= 0
+        && data.usedIpMasked is string && data.usedIpMasked.size() <= 64;
+    }
+
+    // Connectivity probe doc
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Delegated admin registry (Owner only)
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner() || (isVerified() && request.auth.uid == adminUid));
+      allow list: if isOwner();
+      allow create: if isOwner() && isValidId(adminUid) && isValidAdminMember(incoming()) && incoming().createdAt == request.time;
+      allow update: if isOwner() && isValidId(adminUid) && isValidAdminMember(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'label']);
+      allow delete: if isOwner() && isValidId(adminUid);
+    }
+
+    // Site launch countdown configuration
+    match /siteConfig/launch {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isAdmin() && isValidLaunchConfig(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidLaunchConfig(incoming()) && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'enabled', 'badgeText', 'title', 'subtitle', 'targetAt', 'startedAt',
+          'autoOpenOnZero', 'waitlistEnabled', 'highlights', 'ctaText', 'ctaUrl', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Global announcement & maintenance settings
+    match /siteConfig/settings {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isAdmin() && isValidSiteSettings(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidSiteSettings(incoming()) && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'announcementText', 'announcementUpdatedAt', 'maintenanceMode',
+          'maintenanceMessage', 'maintenanceEta', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Global ads master settings
+    match /siteConfig/adsMeta {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isAdmin() && isValidAdsMeta(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidAdsMeta(incoming()) && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['masterEnabled', 'rotateSeconds', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Admin-only security shield config & custom banned words
+    match /siteConfig/security {
+      allow get: if isAdmin();
+      allow list: if false;
+      allow create: if isAdmin() && isValidSecuritySettings(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidSecuritySettings(incoming()) && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'iraqOnlyEnabled', 'blockVpn', 'blockLinks', 'blockPhones',
+          'strictProfanity', 'antiBlackmail', 'antiFlood',
+          'maxStrikesBeforeBan', 'minChatSecondsBeforeSkip',
+          'fastSkipLimit', 'fastSkipCooldownSec', 'secretNameBanMinutes',
+          'ventWallEnabled', 'customBannedWords', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Changelog updates
+    match /updates/{updateId} {
+      allow get: if isValidId(updateId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+      allow create: if isAdmin() && isValidId(updateId) && isValidUpdateItem(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(updateId) && isValidUpdateItem(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'version', 'title', 'summary', 'details', 'category',
+          'pinned', 'published', 'dateLabel', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(updateId);
+    }
+
+    // PII-isolated launch waitlist
+    match /launchWaitlist/{entryId} {
+      allow get: if isAdmin() && isValidId(entryId);
+      allow list: if isAdmin();
+      allow create: if isValidId(entryId) && isValidWaitlistEntry(incoming()) && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(entryId);
+    }
+
+    // Sponsored ads
+    match /ads/{adId} {
+      allow get: if isValidId(adId) && (existing().enabled == true || isAdmin());
+      allow list: if existing().enabled == true || isAdmin();
+      allow create: if isAdmin() && isValidId(adId) && isValidAdItem(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(adId) && isValidAdItem(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'enabled', 'badgeText', 'title', 'description', 'ctaText', 'ctaUrl',
+          'openInNewTab', 'imageUrl', 'theme', 'style', 'placements',
+          'dismissible', 'priority', 'startsAt', 'endsAt', 'clicks', 'impressions', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(adId);
+    }
+
+    // Anonymous vent wall posts
+    match /vents/{ventId} {
+      allow get: if isValidId(ventId);
+      allow list: if true;
+      allow create: if isValidId(ventId) && isValidVentPost(incoming())
+        && incoming().createdAt == request.time
+        && (isAdmin() || incoming().hearts == 0);
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(ventId);
+    }
+
+    // Moderation reports
+    match /reports/{reportId} {
+      allow get: if isAdmin() && isValidId(reportId);
+      allow list: if isAdmin();
+      allow create: if isValidId(reportId) && isValidModerationReport(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (incoming().status == 'pending' && incoming().adminNote == ''));
+      allow update: if isAdmin() && isValidId(reportId) && isValidModerationReport(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(reportId);
+    }
+
+    // Admin-only blocked IP hashes
+    match /blockedIps/{ipHash} {
+      allow get: if isAdmin() && isValidId(ipHash);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(ipHash) && isValidBlockedIp(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(ipHash);
+    }
+
+    // Admin-only expat invite codes
+    match /invites/{code} {
+      allow get: if isAdmin() && isValidId(code);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(code) && isValidInviteCode(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(code) && isValidInviteCode(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['note', 'used', 'usedAt', 'usedIpMasked']);
+      allow delete: if isAdmin() && isValidId(code);
+    }
+  }
+}

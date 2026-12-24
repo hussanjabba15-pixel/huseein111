@@ -1,0 +1,314 @@
+{
+  "entities": {
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Authorized delegated administrator UID granted Firestore write access by the owner.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["admin"] },
+        "label": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["role", "createdAt"]
+    },
+    "LaunchConfig": {
+      "title": "LaunchConfig",
+      "description": "Persistent launch countdown configuration.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "badgeText": { "type": "string", "maxLength": 50 },
+        "title": { "type": "string", "maxLength": 120 },
+        "subtitle": { "type": "string", "maxLength": 320 },
+        "targetAt": { "type": "number" },
+        "startedAt": { "type": "number" },
+        "autoOpenOnZero": { "type": "boolean" },
+        "waitlistEnabled": { "type": "boolean" },
+        "highlights": { "type": "array", "description": "Up to 6 short teaser strings." },
+        "ctaText": { "type": "string", "maxLength": 50 },
+        "ctaUrl": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "enabled",
+        "badgeText",
+        "title",
+        "subtitle",
+        "targetAt",
+        "startedAt",
+        "autoOpenOnZero",
+        "waitlistEnabled",
+        "highlights",
+        "ctaText",
+        "ctaUrl",
+        "updatedAt"
+      ]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Persistent global announcement and maintenance configuration.",
+      "type": "object",
+      "properties": {
+        "announcementText": { "type": "string", "maxLength": 160 },
+        "announcementUpdatedAt": { "type": "number" },
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string", "maxLength": 220 },
+        "maintenanceEta": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "announcementText",
+        "announcementUpdatedAt",
+        "maintenanceMode",
+        "maintenanceMessage",
+        "maintenanceEta",
+        "updatedAt"
+      ]
+    },
+    "UpdateItem": {
+      "title": "UpdateItem",
+      "description": "Changelog entry shown on the Updates page.",
+      "type": "object",
+      "properties": {
+        "version": { "type": "string", "maxLength": 24 },
+        "title": { "type": "string", "maxLength": 120 },
+        "summary": { "type": "string", "maxLength": 320 },
+        "details": { "type": "array", "description": "Up to 20 short bullet lines." },
+        "category": { "type": "string", "enum": ["feature", "improvement", "security", "fix"] },
+        "pinned": { "type": "boolean" },
+        "published": { "type": "boolean" },
+        "dateLabel": { "type": "string", "maxLength": 48 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "version",
+        "title",
+        "summary",
+        "details",
+        "category",
+        "pinned",
+        "published",
+        "dateLabel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LaunchWaitlistEntry": {
+      "title": "LaunchWaitlistEntry",
+      "description": "Private PII waitlist contact submitted by a visitor.",
+      "type": "object",
+      "properties": {
+        "contact": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "note": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["contact", "note", "createdAt"]
+    },
+    "AdItem": {
+      "title": "AdItem",
+      "description": "Sponsored banner configuration.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "badgeText": { "type": "string", "maxLength": 32 },
+        "title": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 260 },
+        "ctaText": { "type": "string", "maxLength": 50 },
+        "ctaUrl": { "type": "string", "maxLength": 300 },
+        "openInNewTab": { "type": "boolean" },
+        "imageUrl": { "type": "string", "maxLength": 300 },
+        "theme": { "type": "string", "enum": ["gold", "indigo", "teal", "rose", "slate", "violet"] },
+        "style": { "type": "string", "enum": ["dashed", "solid", "gradient"] },
+        "placements": { "type": "array", "description": "Up to 4 placement IDs." },
+        "dismissible": { "type": "boolean" },
+        "priority": { "type": "number" },
+        "startsAt": { "type": "number" },
+        "endsAt": { "type": "number" },
+        "clicks": { "type": "number" },
+        "impressions": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "enabled",
+        "badgeText",
+        "title",
+        "description",
+        "ctaText",
+        "ctaUrl",
+        "openInNewTab",
+        "imageUrl",
+        "theme",
+        "style",
+        "placements",
+        "dismissible",
+        "priority",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdsMeta": {
+      "title": "AdsMeta",
+      "description": "Global ads master switch and rotation interval.",
+      "type": "object",
+      "properties": {
+        "masterEnabled": { "type": "boolean" },
+        "rotateSeconds": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["masterEnabled", "rotateSeconds", "updatedAt"]
+    },
+    "SecuritySettings": {
+      "title": "SecuritySettings",
+      "description": "Admin-only shield settings and custom banned words list.",
+      "type": "object",
+      "properties": {
+        "iraqOnlyEnabled": { "type": "boolean" },
+        "blockVpn": { "type": "boolean" },
+        "blockLinks": { "type": "boolean" },
+        "blockPhones": { "type": "boolean" },
+        "strictProfanity": { "type": "boolean" },
+        "antiBlackmail": { "type": "boolean" },
+        "antiFlood": { "type": "boolean" },
+        "maxStrikesBeforeBan": { "type": "number" },
+        "minChatSecondsBeforeSkip": { "type": "number" },
+        "fastSkipLimit": { "type": "number" },
+        "fastSkipCooldownSec": { "type": "number" },
+        "secretNameBanMinutes": { "type": "number" },
+        "ventWallEnabled": { "type": "boolean" },
+        "customBannedWords": { "type": "array", "description": "Up to 100 banned phrases." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "iraqOnlyEnabled",
+        "blockVpn",
+        "blockLinks",
+        "blockPhones",
+        "strictProfanity",
+        "antiBlackmail",
+        "antiFlood",
+        "maxStrikesBeforeBan",
+        "minChatSecondsBeforeSkip",
+        "fastSkipLimit",
+        "fastSkipCooldownSec",
+        "secretNameBanMinutes",
+        "ventWallEnabled",
+        "customBannedWords",
+        "updatedAt"
+      ]
+    },
+    "VentPost": {
+      "title": "VentPost",
+      "description": "Public anonymous vent post on the Vent Wall.",
+      "type": "object",
+      "properties": {
+        "authorShortCode": { "type": "string", "maxLength": 24 },
+        "mood": { "type": "string", "maxLength": 40 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "hearts": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorShortCode", "mood", "text", "hearts", "createdAt"]
+    },
+    "ModerationReport": {
+      "title": "ModerationReport",
+      "description": "Abuse report submitted by a user and reviewed by admins.",
+      "type": "object",
+      "properties": {
+        "reporterShortCode": { "type": "string", "maxLength": 24 },
+        "reportedShortCode": { "type": "string", "maxLength": 24 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "details": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "enum": ["pending", "reviewed_banned", "reviewed_warned", "dismissed"] },
+        "adminNote": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "reporterShortCode",
+        "reportedShortCode",
+        "reason",
+        "details",
+        "status",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BlockedIp": {
+      "title": "BlockedIp",
+      "description": "Admin-managed hashed IP block entry.",
+      "type": "object",
+      "properties": {
+        "ipMasked": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "reason": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ipMasked", "reason", "createdAt"]
+    },
+    "InviteCode": {
+      "title": "InviteCode",
+      "description": "Admin-managed expat invite code record.",
+      "type": "object",
+      "properties": {
+        "note": { "type": "string", "maxLength": 160 },
+        "used": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "usedAt": { "type": "number" },
+        "usedIpMasked": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["note", "used", "createdAt", "usedAt", "usedIpMasked"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Trusted admin allowlist managed exclusively by the owner."
+    },
+    "/siteConfig/launch": {
+      "schema": { "$ref": "#/entities/LaunchConfig" },
+      "description": "Single launch countdown configuration document."
+    },
+    "/siteConfig/settings": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Single site-wide announcement and maintenance document."
+    },
+    "/siteConfig/adsMeta": {
+      "schema": { "$ref": "#/entities/AdsMeta" },
+      "description": "Single global ads master switch and rotation settings document."
+    },
+    "/siteConfig/security": {
+      "schema": { "$ref": "#/entities/SecuritySettings" },
+      "description": "Admin-only security shield config and custom banned words."
+    },
+    "/updates/{updateId}": {
+      "schema": { "$ref": "#/entities/UpdateItem" },
+      "description": "Changelog updates collection; visitors may read published items only."
+    },
+    "/launchWaitlist/{entryId}": {
+      "schema": { "$ref": "#/entities/LaunchWaitlistEntry" },
+      "description": "PII-isolated launch waitlist contacts; public create only, admin-only read/delete."
+    },
+    "/ads/{adId}": {
+      "schema": { "$ref": "#/entities/AdItem" },
+      "description": "Sponsored ads collection; visitors may read enabled items only."
+    },
+    "/vents/{ventId}": {
+      "schema": { "$ref": "#/entities/VentPost" },
+      "description": "Anonymous public vent wall posts; public read/create, admin-only delete."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ModerationReport" },
+      "description": "User reports; public create with pending status only, admin-only read/update/delete."
+    },
+    "/blockedIps/{ipHash}": {
+      "schema": { "$ref": "#/entities/BlockedIp" },
+      "description": "Admin-only blocked IP hash registry."
+    },
+    "/invites/{code}": {
+      "schema": { "$ref": "#/entities/InviteCode" },
+      "description": "Admin-only expat invite codes registry."
+    }
+  }
+}

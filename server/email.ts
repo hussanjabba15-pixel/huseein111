@@ -36,7 +36,7 @@ export async function sendEmail(params: {
   bodyLines: string[];
   ctaText?: string;
   ctaUrl?: string;
-}): Promise<{ ok: boolean; error?: string }> {
+}): Promise<{ ok: boolean; id?: string; error?: string }> {
   const apiKey = (process.env.RESEND_API_KEY || '').trim();
   if (!apiKey) {
     return { ok: false, error: 'خدمة البريد غير مفعّلة بعد (أضف RESEND_API_KEY على الخادم).' };
@@ -92,12 +92,19 @@ export async function sendEmail(params: {
         text,
       }),
     });
-    if (!res.ok) {
-      const errBody = await res.text().catch(() => '');
-      return { ok: false, error: `رفض مزود البريد الإرسال (${res.status}): ${errBody.slice(0, 120)}` };
+    const rawBody = await res.text().catch(() => '');
+    let parsed: { id?: string; message?: string; name?: string } | null = null;
+    try {
+      parsed = rawBody ? JSON.parse(rawBody) : null;
+    } catch {
+      parsed = null;
     }
-    return { ok: true };
+    if (!res.ok) {
+      const reason = parsed?.message || rawBody.slice(0, 140) || `HTTP ${res.status}`;
+      return { ok: false, error: `رفض Resend الإرسال (${res.status}): ${reason}` };
+    }
+    return { ok: true, id: typeof parsed?.id === 'string' ? parsed.id : undefined };
   } catch {
-    return { ok: false, error: 'تعذر الاتصال بخدمة إرسال البريد.' };
+    return { ok: false, error: 'تعذر الاتصال بخدمة Resend لإرسال البريد.' };
   }
 }

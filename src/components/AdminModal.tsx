@@ -46,11 +46,27 @@ import type {
   StaffRole,
   UserBadge,
 } from '../types';
+import type { User } from 'firebase/auth';
+import {
+  deleteCloudBlockedIp,
+  deleteCloudInvite,
+  fetchCloudBlockedIps,
+  fetchCloudInvites,
+  fetchCloudReports,
+  fetchCloudSecurityConfig,
+  fetchCloudSiteSettings,
+  saveCloudBlockedIp,
+  saveCloudInvite,
+  saveCloudReport,
+  saveCloudSecurityConfig,
+  saveCloudSiteSettings,
+} from '../lib/cloudStore';
 import AdminAdsTab from './AdminAdsTab';
 import {
   AdminLaunchTab,
   AdminUpdatesTab,
   AiProviderStatusCard,
+  CloudSyncCard,
 } from './AdminLaunchUpdatesTab';
 import UserBadgeWidget, { BADGE_COLOR_OPTIONS, BADGE_PRESETS } from './UserBadgeWidget';
 
@@ -317,6 +333,7 @@ export default function AdminModal({
   const [authError, setAuthError] = useState<string | null>(null);
 
   // Security overview
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
   const [security, setSecurity] = useState<SecurityOverview | null>(null);
   const [loadingSecurity, setLoadingSecurity] = useState(false);
   const [newWord, setNewWord] = useState('');
@@ -431,22 +448,59 @@ export default function AdminModal({
         if (res.status === 401) return handleUnauthorized();
         const data = await res.json();
         if (data.ok) {
+          let nextConfig: SecurityConfig = data.config;
+          let nextBlockedIps = data.blockedIps || [];
+          let nextWords: string[] = data.customBannedWords || [];
+          if (cloudUser) {
+            const [cloudSec, cloudSettings, cloudIps] = await Promise.all([
+              fetchCloudSecurityConfig().catch(() => null),
+              fetchCloudSiteSettings().catch(() => null),
+              nextBlockedIps.length === 0
+                ? fetchCloudBlockedIps().catch(() => [])
+                : Promise.resolve(nextBlockedIps),
+            ]);
+            if (cloudSec) {
+              const { customBannedWords: cw, ...restSec } = cloudSec;
+              if (nextWords.length === 0 && cw.length > 0) nextWords = cw;
+              if (!data.config) nextConfig = { ...restSec, maintenanceMode: false };
+            }
+            if (cloudSettings) {
+              setMaintMessageInput(cloudSettings.maintenanceMessage || data.config?.maintenanceMessage || '');
+              setMaintEtaInput(cloudSettings.maintenanceEta || data.config?.maintenanceEta || '');
+              if (cloudSettings.announcementText) {
+                setAnnouncementInput((prev) => prev || cloudSettings.announcementText);
+              }
+              nextConfig = {
+                ...nextConfig,
+                maintenanceMode: cloudSettings.maintenanceMode,
+                maintenanceMessage: cloudSettings.maintenanceMessage,
+                maintenanceEta: cloudSettings.maintenanceEta,
+              };
+            } else {
+              setMaintMessageInput(data.config?.maintenanceMessage || '');
+              setMaintEtaInput(data.config?.maintenanceEta || '');
+            }
+            if (nextBlockedIps.length === 0 && cloudIps.length > 0) {
+              nextBlockedIps = cloudIps;
+            }
+          } else {
+            setMaintMessageInput(data.config?.maintenanceMessage || '');
+            setMaintEtaInput(data.config?.maintenanceEta || '');
+          }
           setSecurity({
-            config: data.config,
+            config: nextConfig,
             events: data.events || [],
-            blockedIps: data.blockedIps || [],
-            customBannedWords: data.customBannedWords || [],
+            blockedIps: nextBlockedIps,
+            customBannedWords: nextWords,
             stats: data.stats,
           });
-          setMaintMessageInput(data.config?.maintenanceMessage || '');
-          setMaintEtaInput(data.config?.maintenanceEta || '');
           setPendingReportsCount(data.stats?.pendingReports ?? 0);
         }
       } finally {
         setLoadingSecurity(false);
       }
     },
-    [handleUnauthorized]
+    [cloudUser, handleUnauthorized]
   );
 
   const loadReports = useCallback(
@@ -460,14 +514,21 @@ export default function AdminModal({
         if (res.status === 401) return handleUnauthorized();
         const data = await res.json();
         if (data.ok) {
-          setReports(data.reports || []);
-          setPendingReportsCount(data.pendingCount || 0);
+          let nextReports: ReportRecord[] = data.reports || [];
+          if (cloudUser && nextReports.length === 0) {
+            const cloudReps = await fetchCloudReports().catch(() => []);
+            if (cloudReps.length > 0) nextReports = cloudReps;
+          }
+          setReports(nextReports);
+          setPendingReportsCount(
+            data.pendingCount || nextReports.filter((r) => r.status === 'pending').length
+          );
         }
       } finally {
         setLoadingReports(false);
       }
     },
-    [handleUnauthorized]
+    [cloudUser, handleUnauthorized]
   );
 
   const loadUsers = useCallback(
@@ -520,14 +581,33 @@ export default function AdminModal({
         if (res.status === 401) return handleUnauthorized();
         const data = await res.json();
         if (data.ok) {
-          setActiveInvites(data.active || []);
-          setUsedInvites(data.used || []);
+          let activeList: ActiveInvite[] = data.active || [];
+          let usedList: UsedInvite[] = data.used || [];
+          if (cloudUser && activeList.length === 0 && usedList.length === 0) {
+            const cloudInvs = await fetchCloudInvites().catch(() => []);
+            if (cloudInvs.length > 0) {
+              activeList = cloudInvs
+                .filter((x) => !x.used)
+                .map((x) => ({ code: x.code, note: x.note, createdAt: x.createdAt }));
+              usedList = cloudInvs
+                .filter((x) => x.used)
+                .map((x) => ({
+                  code: x.code,
+                  note: x.note,
+                  createdAt: x.createdAt,
+                  usedAt: x.usedAt,
+                  usedIpMasked: x.usedIpMasked,
+                }));
+            }
+          }
+          setActiveInvites(activeList);
+          setUsedInvites(usedList);
         }
       } finally {
         setLoadingInvites(false);
       }
     },
-    [handleUnauthorized]
+    [cloudUser, handleUnauthorized]
   );
 
   const loadMeAndStaff = useCallback(
@@ -822,6 +902,13 @@ export default function AdminModal({
       const data = await res.json();
       if (data.ok && data.config) {
         setSecurity((prev) => (prev ? { ...prev, config: data.config } : prev));
+        if (cloudUser) {
+          await saveCloudSiteSettings({
+            maintenanceMode: Boolean(data.config.maintenanceMode),
+            maintenanceMessage: maintMessageInput.trim(),
+            maintenanceEta: maintEtaInput.trim(),
+          }).catch(() => {});
+        }
         showToast(
           data.config.maintenanceMode
             ? 'تم إغلاق الموقع للزوار وتفعيل شاشة التحديث (يبقى المالك والمشرفون متصلين).'
@@ -1021,7 +1108,14 @@ export default function AdminModal({
       });
       const data = await res.json();
       if (res.ok && data.ok) {
+        const nextText = clear ? '' : announcementInput.trim();
         if (clear) setAnnouncementInput('');
+        if (cloudUser) {
+          await saveCloudSiteSettings({
+            announcementText: nextText,
+            announcementUpdatedAt: nextText ? Date.now() : 0,
+          }).catch(() => {});
+        }
         showToast(clear ? 'تمت إزالة الإعلان العالمي.' : 'تم بث الإعلان العالمي فوراً لجميع المتصلين!');
       } else {
         showToast(data.message || 'تعذر تحديث الإعلان.');
@@ -1188,6 +1282,9 @@ export default function AdminModal({
       const data = await res.json();
       if (data.ok && data.config) {
         setSecurity((prev) => (prev ? { ...prev, config: data.config } : prev));
+        if (cloudUser) {
+          await saveCloudSecurityConfig(data.config, security?.customBannedWords || []).catch(() => {});
+        }
         setSecFeedback('تم حفظ إعدادات الحماية وتطبيقها فوراً.');
         loadSecurity(adminToken);
       }
@@ -1205,6 +1302,9 @@ export default function AdminModal({
     const data = await res.json();
     if (data.ok) {
       setSecurity((prev) => (prev ? { ...prev, customBannedWords: data.customBannedWords } : prev));
+      if (cloudUser && security?.config) {
+        await saveCloudSecurityConfig(security.config, data.customBannedWords || []).catch(() => {});
+      }
       setNewWord('');
       showToast('تمت إضافة العبارة لقائمة الحظر.');
     }
@@ -1219,6 +1319,9 @@ export default function AdminModal({
     const data = await res.json();
     if (data.ok) {
       setSecurity((prev) => (prev ? { ...prev, customBannedWords: data.customBannedWords } : prev));
+      if (cloudUser && security?.config) {
+        await saveCloudSecurityConfig(security.config, data.customBannedWords || []).catch(() => {});
+      }
     }
   };
 
@@ -1234,6 +1337,18 @@ export default function AdminModal({
     if (data.ok) {
       setBlockIpInput('');
       setBlockIpReason('');
+      if (cloudUser) {
+        const sRes = await fetch('/api/admin/security', {
+          cache: 'no-store',
+          headers: { Authorization: `Bearer ${adminToken}` },
+        }).catch(() => null);
+        const sData = sRes?.ok ? await sRes.json().catch(() => null) : null;
+        if (sData?.ok && Array.isArray(sData.blockedIps)) {
+          for (const entry of sData.blockedIps) {
+            await saveCloudBlockedIp(entry).catch(() => {});
+          }
+        }
+      }
       loadSecurity(adminToken);
       showToast('تم حظر تجزئة عنوان الشبكة.');
     }
@@ -1246,6 +1361,9 @@ export default function AdminModal({
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     if (res.ok) {
+      if (cloudUser) {
+        await deleteCloudBlockedIp(ipHash).catch(() => {});
+      }
       loadSecurity(adminToken);
       showToast('تم رفع الحظر عن الشبكة.');
     }
@@ -1255,14 +1373,33 @@ export default function AdminModal({
     if (!adminToken) return;
     setReviewingReportId(reportId);
     try {
+      const note = reportNotes[reportId] || '';
       const res = await fetch(`/api/admin/reports/${encodeURIComponent(reportId)}/review`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
-        body: JSON.stringify({ action, adminNote: reportNotes[reportId] || '' }),
+        body: JSON.stringify({ action, adminNote: note }),
       });
       if (res.status === 401) return handleUnauthorized();
       const data = await res.json();
       if (data.ok) {
+        if (cloudUser) {
+          const rep = reports.find((r) => r.id === reportId);
+          const nextStatus =
+            action === 'ban'
+              ? 'reviewed_banned'
+              : action === 'warn'
+              ? 'reviewed_warned'
+              : 'dismissed';
+          await saveCloudReport({
+            id: reportId,
+            reporterShortCode: rep?.reporterShortCode || '',
+            reportedShortCode: rep?.reportedShortCode || '',
+            reason: rep?.reason || 'بلاغ',
+            details: rep?.details || '',
+            status: nextStatus,
+            adminNote: note,
+          }).catch(() => {});
+        }
         showToast(
           action === 'ban' ? 'تم حظر المستخدم وإغلاق البلاغ.' : action === 'warn' ? 'تم توجيه إنذار.' : 'تم رفض البلاغ.'
         );
@@ -1431,6 +1568,13 @@ export default function AdminModal({
         return;
       }
       setLatestCode(data.invite.code);
+      if (cloudUser) {
+        await saveCloudInvite({
+          code: data.invite.code,
+          note: data.invite.note || noteInput.trim(),
+          used: false,
+        }).catch(() => {});
+      }
       setNoteInput('');
       setCustomInviteInput('');
       loadInvites(adminToken);
@@ -1456,6 +1600,16 @@ export default function AdminModal({
       if (!res.ok || !data.ok) {
         showToast(data.message || 'تعذر تعديل الكود.');
         return;
+      }
+      if (cloudUser) {
+        if (data.invite.code && data.invite.code.toUpperCase() !== oldCode.toUpperCase()) {
+          await deleteCloudInvite(oldCode).catch(() => {});
+        }
+        await saveCloudInvite({
+          code: data.invite.code,
+          note: data.invite.note || editingInviteNote.trim(),
+          used: false,
+        }).catch(() => {});
       }
       setEditingInviteCode(null);
       loadInvites(adminToken);
@@ -1483,7 +1637,17 @@ export default function AdminModal({
         showToast(data.message || 'تعذر توليد الدفعة.');
         return;
       }
-      const codes = ((data.invites as ActiveInvite[]) || []).map((x) => x.code);
+      const invList = (data.invites as ActiveInvite[]) || [];
+      const codes = invList.map((x) => x.code);
+      if (cloudUser) {
+        for (const inv of invList) {
+          await saveCloudInvite({
+            code: inv.code,
+            note: inv.note || noteInput.trim(),
+            used: false,
+          }).catch(() => {});
+        }
+      }
       setLatestBatchCodes(codes);
       if (codes[0]) setLatestCode(codes[0]);
       setNoteInput('');
@@ -1508,7 +1672,12 @@ export default function AdminModal({
       method: 'DELETE',
       headers: { Authorization: `Bearer ${adminToken}` },
     });
-    if (res.ok) loadInvites(adminToken);
+    if (res.ok) {
+      if (cloudUser) {
+        await deleteCloudInvite(code).catch(() => {});
+      }
+      loadInvites(adminToken);
+    }
   };
 
   const filteredReports = useMemo(() => {
@@ -1689,6 +1858,18 @@ export default function AdminModal({
 
             {/* Body */}
             <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-6">
+              {adminToken && (
+                <CloudSyncCard
+                  adminToken={adminToken}
+                  showToast={showToast}
+                  onSynced={setCloudUser}
+                  onFullSyncDone={() => {
+                    loadSecurity(adminToken);
+                    loadReports(adminToken);
+                    loadInvites(adminToken);
+                  }}
+                />
+              )}
               {/* TAB 1: ADVANCED SECURITY CENTER */}
               {activeTab === 'security' && (
                 <div className="space-y-6">
