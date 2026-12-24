@@ -28,23 +28,24 @@ export function hashIpAddress(ip: string, salt: string): string {
 export const securityHeadersMiddleware: RequestHandler = (_req, res, next) => {
   const isProd = process.env.NODE_ENV === 'production';
   const scriptSrc = isProd
-    ? "'self' 'unsafe-inline'"
-    : "'self' 'unsafe-inline' 'unsafe-eval'";
+    ? "'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com https://accounts.google.com"
+    : "'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://www.gstatic.com https://accounts.google.com";
   const csp = [
     "default-src 'self'",
     `script-src ${scriptSrc}`,
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com",
     "font-src 'self' https://fonts.gstatic.com data:",
     "img-src 'self' data: blob: https:",
     "connect-src 'self' ws: wss: https:",
+    "frame-src 'self' https://gen-lang-client-0961280142.firebaseapp.com https://*.firebaseapp.com https://accounts.google.com https://apis.google.com",
     "object-src 'none'",
     "base-uri 'self'",
-    "form-action 'self'",
+    "form-action 'self' https://accounts.google.com https://*.firebaseapp.com",
   ].join('; ');
 
   res.setHeader('Content-Security-Policy', csp);
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-DNS-Prefetch-Control', 'off');
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   res.setHeader(
